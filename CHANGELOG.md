@@ -17,6 +17,10 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 - **Validação de fonte (PSU):** elimina falsos `"Dados insuficientes"` quando o campo opcional `TDP` da CPU fica vazio mas a GPU já informa `recommendedPsuW`, e valida fontes em sistemas com gráficos integrados.
 - **Alertas extras de compatibilidade e cadastro:** alerta para geração PCIe da GPU acima da placa-mãe, pentes de RAM com frequências distintas ou mistura ECC/não-ECC, além de impedir `threads < núcleos` e `clock boost < clock base` no cadastro de CPUs.
 
+### Removido
+
+- Remove definitivamente os resquícios históricos da integração Icecat do repositório (`20260928010000_component_source_data.sql`, `20260928020000_icecat_catalog_search.sql` e `20260929100000_remove_icecat_integration.sql`).
+
 ## [1.0.0] - 2026-12-16
 
 ### Adicionado
