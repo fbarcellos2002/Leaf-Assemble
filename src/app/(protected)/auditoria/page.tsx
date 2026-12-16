@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
+
 import { requireAdminProfile } from "@/lib/auth/profile";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Auditoria",
+};
 
 type Props = { searchParams: Promise<{ action?: string; entity?: string }> };
 
@@ -35,6 +41,7 @@ export default async function AuditPage({ searchParams }: Props) {
   const action = params.action?.slice(0, 80) ?? "";
   const entity = params.entity?.slice(0, 40) ?? "";
   const supabase = await createClient();
+
   let query = supabase
     .from("audit_logs")
     .select("id, user_id, action, entity_type, entity_id, old_data, new_data, created_at")
@@ -44,20 +51,32 @@ export default async function AuditPage({ searchParams }: Props) {
   if (entity) query = query.eq("entity_type", entity);
   const { data: logs, error } = await query;
 
-  const actorIds = [...new Set((logs ?? []).flatMap((log) => log.user_id ? [log.user_id] : []))];
+  const actorIds = [...new Set((logs ?? []).flatMap((log) => (log.user_id ? [log.user_id] : [])))];
   const { data: actors } = actorIds.length
     ? await supabase.from("profiles").select("id, name, email").in("id", actorIds)
     : { data: [] };
   const actorById = new Map((actors ?? []).map((actor) => [actor.id, actor]));
 
   return (
-    <div>
-      <p className="text-sm font-semibold tracking-[0.15em] text-[#5da52f] uppercase">Administração</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#153b2a] sm:text-4xl">Auditoria</h1>
-      <p className="mt-2 leading-7 text-[#607266]">Ações administrativas, mudanças de estoque e eventos dos builds. Exibindo até 100 eventos mais recentes.</p>
+    <div className="page-stack">
+      <section className="page-header">
+        <div>
+          <p className="eyebrow">ADMINISTRAÇÃO</p>
+          <h1 className="page-title">Auditoria</h1>
+          <p className="page-description">
+            Trilha de ações administrativas, movimentações de estoque e eventos de montagem.
+            Exibindo até 100 registros mais recentes.
+          </p>
+        </div>
+      </section>
 
-      <form className="mt-7 flex flex-col gap-3 rounded-2xl border border-[#dce6d8] bg-white p-4 sm:flex-row">
-        <select className="h-11 rounded-xl border border-[#d9e2d8] bg-white px-3" name="entity" defaultValue={entity}>
+      <form className="panel flex flex-col gap-3 p-4 sm:flex-row">
+        <select
+          aria-label="Filtrar por entidade"
+          className="leaf-select sm:w-52"
+          defaultValue={entity}
+          name="entity"
+        >
           <option value="">Todas as entidades</option>
           <option value="profile">Usuários</option>
           <option value="component">Componentes</option>
@@ -65,33 +84,79 @@ export default async function AuditPage({ searchParams }: Props) {
           <option value="build">Builds</option>
           <option value="build_component">Reservas</option>
         </select>
-        <input className="h-11 min-w-0 flex-1 rounded-xl border border-[#d9e2d8] px-3" name="action" defaultValue={action} placeholder="Ação exata (ex.: inventory.received)" />
-        <button className="h-11 rounded-xl border border-[#cdddc7] px-5 font-semibold text-[#315b3c] hover:bg-[#f5f7f2]" type="submit">Filtrar</button>
+        <input
+          aria-label="Filtrar por ação exata"
+          className="leaf-input flex-1"
+          defaultValue={action}
+          name="action"
+          placeholder="Ação exata (ex.: inventory.received)"
+        />
+        <button className="button button-secondary h-[42px] px-5" type="submit">
+          Filtrar
+        </button>
       </form>
 
-      {error ? <p role="alert" className="mt-5 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm text-[#8d3c32]">Não foi possível consultar a auditoria.</p> : null}
-      <section className="mt-6 overflow-hidden rounded-3xl border border-[#dce6d8] bg-white shadow-sm">
+      {error ? (
+        <p role="alert" className="alert-banner alert-error">
+          Não foi possível consultar a auditoria.
+        </p>
+      ) : null}
+
+      <section className="panel overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="border-b border-[#e7ede4] bg-[#fbfcfa] text-xs tracking-wide text-[#718276] uppercase">
-              <tr><th className="px-5 py-4">Data</th><th className="px-5 py-4">Usuário</th><th className="px-5 py-4">Ação</th><th className="px-5 py-4">Entidade</th><th className="px-5 py-4">Identificador</th><th className="px-5 py-4">Dados registrados</th></tr>
+          <table className="records-table min-w-[900px]">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Usuário</th>
+                <th>Ação</th>
+                <th>Entidade</th>
+                <th>Identificador</th>
+                <th>Dados registrados</th>
+              </tr>
             </thead>
-            <tbody className="divide-y divide-[#edf1ea]">
+            <tbody>
               {(logs ?? []).map((log) => {
                 const actor = log.user_id ? actorById.get(log.user_id) : undefined;
-                return <tr key={log.id}>
-                  <td className="whitespace-nowrap px-5 py-4 text-[#607266]">{new Date(log.created_at).toLocaleString("pt-BR")}</td>
-                  <td className="px-5 py-4 text-[#44594b]">{actor?.name ?? "Usuário removido"}<span className="mt-1 block text-xs text-[#89958d]">{actor?.email ?? "—"}</span></td>
-                  <td className="px-5 py-4 font-medium text-[#294333]">{actionLabels[log.action] ?? log.action}</td>
-                  <td className="px-5 py-4 text-[#607266]">{log.entity_type}</td>
-                  <td className="px-5 py-4 font-mono text-xs text-[#718276]">{log.entity_id ?? "—"}</td>
-                  <td className="max-w-xs px-5 py-4 text-xs text-[#718276]" title={summarize(log.new_data ?? log.old_data)}>{summarize(log.new_data ?? log.old_data)}</td>
-                </tr>;
+                return (
+                  <tr key={log.id}>
+                    <td className="whitespace-nowrap text-xs tabular-nums">
+                      {new Date(log.created_at).toLocaleString("pt-BR")}
+                    </td>
+                    <td>
+                      <span className="font-semibold text-[var(--ink-strong)]">
+                        {actor?.name ?? "Usuário removido"}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                        {actor?.email ?? "—"}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="status-pill status-neutral">
+                        {actionLabels[log.action] ?? log.action}
+                      </span>
+                    </td>
+                    <td className="text-xs">{log.entity_type}</td>
+                    <td className="font-mono text-xs text-[var(--muted)]">
+                      {log.entity_id ?? "—"}
+                    </td>
+                    <td
+                      className="max-w-xs truncate text-xs text-[var(--muted)]"
+                      title={summarize(log.new_data ?? log.old_data)}
+                    >
+                      {summarize(log.new_data ?? log.old_data)}
+                    </td>
+                  </tr>
+                );
               })}
             </tbody>
           </table>
         </div>
-        {!error && logs?.length === 0 ? <p className="px-6 py-10 text-center text-sm text-[#718276]">Nenhum evento registrado.</p> : null}
+        {!error && logs?.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-[var(--muted)]">
+            Nenhum evento registrado.
+          </p>
+        ) : null}
       </section>
     </div>
   );

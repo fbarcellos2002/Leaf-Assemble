@@ -1,4 +1,5 @@
 import { evaluateCompatibility, type CompatibilityPart } from "@/lib/compatibility/engine";
+import { asRecord } from "@/lib/inventory/relations";
 import { componentCategories, type ComponentCategory } from "@/lib/inventory/specs";
 
 export type InventoryPool = CompatibilityPart & {
@@ -10,6 +11,10 @@ export type InventoryPool = CompatibilityPart & {
 };
 
 export type InProgressBuild = { parts: CompatibilityPart[] };
+
+export type CapacityOptions = {
+  includePurchaseScenario?: boolean;
+};
 
 type StockOption = CompatibilityPart & {
   resourceKey: string;
@@ -48,15 +53,10 @@ const requiredCategories: ComponentCategory[] = [
   "CASE",
   "CPU_COOLER",
 ];
+const requiredCategorySet = new Set<ComponentCategory>(requiredCategories);
 const MAX_BUILDS = 500;
 const MAX_BUNDLE_CANDIDATES = 8_000;
 const MAX_SEARCH_NODES = 75_000;
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
 
 function option(part: InventoryPool, lotId: string, available: number, purchased: boolean): StockOption {
   return {
@@ -90,17 +90,16 @@ function enumerateBundles(optionsByCategory: Map<ComponentCategory, StockOption[
     if (cpuNeedsGpu && gpuOptions.length === 0) continue;
 
     for (const motherboard of optionsByCategory.get("MOTHERBOARD") ?? []) {
-      const firstChecks = evaluateCompatibility([cpu, motherboard]);
-      if (firstChecks.status === "incompatible") continue;
+      if (evaluateCompatibility([cpu, motherboard]).status === "incompatible") continue;
       for (const ram of optionsByCategory.get("RAM") ?? []) {
-        const secondChecks = evaluateCompatibility([cpu, motherboard, ram]);
-        if (secondChecks.status === "incompatible") continue;
+        if (evaluateCompatibility([cpu, motherboard, ram]).status === "incompatible") continue;
         for (const storage of optionsByCategory.get("STORAGE") ?? []) {
-          const thirdChecks = evaluateCompatibility([cpu, motherboard, ram, storage]);
-          if (thirdChecks.status === "incompatible") continue;
+          if (evaluateCompatibility([cpu, motherboard, ram, storage]).status === "incompatible") continue;
           for (const psu of optionsByCategory.get("PSU") ?? []) {
             for (const pcCase of optionsByCategory.get("CASE") ?? []) {
+              if (evaluateCompatibility([motherboard, psu, pcCase]).status === "incompatible") continue;
               for (const cooler of optionsByCategory.get("CPU_COOLER") ?? []) {
+                if (evaluateCompatibility([cpu, motherboard, cooler]).status === "incompatible") continue;
                 for (const gpu of gpuOptions) {
                   visited += 1;
                   if (visited > MAX_BUNDLE_CANDIDATES) {
@@ -187,12 +186,10 @@ function enumerateOnePartAway(
               if (compatibility.status === "unknown") uncertainCombinations += 1;
               continue;
             }
-            // The missing part is used only to validate whether this partial set
-            // has a real compatible completion; only the remaining physical units
-            // are reserved in the one-part-away packing plan.
+            const physicalParts = gpu ? [...chosen, gpu] : [...chosen];
             bundles.push({
-              parts: chosen,
-              resources: chosen.map((part) => part.resourceKey),
+              parts: physicalParts,
+              resources: physicalParts.map((part) => part.resourceKey),
               status: "compatible",
               missingCategory,
             });
@@ -203,7 +200,9 @@ function enumerateOnePartAway(
       const category = includedCategories[index];
       for (const part of optionsByCategory.get(category) ?? []) {
         chosen.push(part);
-        visit(index + 1);
+        if (chosen.length < 2 || evaluateCompatibility(chosen).status !== "incompatible") {
+          visit(index + 1);
+        }
         chosen.pop();
         if (candidateLimitReached) return;
       }
@@ -267,7 +266,6 @@ function optimizeBundles(
   let searchLimitReached = false;
   const remaining = new Map(initialResources);
 
-  // A fast feasible plan gives branch-and-bound a useful lower bound.
   const greedyRemaining = new Map(initialResources);
   const greedy: BuildBundle[] = [];
   for (let round = 0; round < maxBuilds; round += 1) {
@@ -282,7 +280,7 @@ function optimizeBundles(
     const byCategory = new Map<ComponentCategory, number>();
     for (const [key, quantity] of remaining) {
       const category = categoriesByResource.get(key);
-      if (category && requiredCategories.includes(category)) {
+      if (category && requiredCategorySet.has(category)) {
         byCategory.set(category, (byCategory.get(category) ?? 0) + quantity);
       }
     }
@@ -317,7 +315,12 @@ function optimizeBundles(
   return { plan: best, exact: !searchLimitReached, searchLimitReached, nodes };
 }
 
-export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBuilds: InProgressBuild[] = []): CapacityResult {
+export function calculateBuildCapacity(
+  inventory: InventoryPool[],
+  inProgressBuilds: InProgressBuild[] = [],
+  options: CapacityOptions = {},
+): CapacityResult {
+  const includePurchaseScenario = options.includePurchaseScenario ?? false;
   const partsByCategory = new Map<ComponentCategory, InventoryPool[]>();
   for (const category of componentCategories) partsByCategory.set(category, []);
   for (const part of inventory) partsByCategory.get(part.category)?.push(part);
@@ -346,16 +349,24 @@ export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBui
   const compatiblePlan = optimizeBundles(greenBundles, currentResources, MAX_BUILDS);
   const currentPlan = optimizeBundles(currentEnumeration.bundles, currentResources, MAX_BUILDS);
 
+  const usedInCompatiblePlan = new Map<string, number>();
+  for (const bundle of compatiblePlan.plan) {
+    for (const resourceKey of bundle.resources) {
+      usedInCompatiblePlan.set(resourceKey, (usedInCompatiblePlan.get(resourceKey) ?? 0) + 1);
+    }
+  }
+
   const remainingOptions = new Map<ComponentCategory, StockOption[]>();
   const remainingResources = new Map<string, number>();
   for (const category of componentCategories) {
     remainingOptions.set(category, (physicalOptions.get(category) ?? []).flatMap((part) => {
-      const available = Math.max(0, part.available - compatiblePlan.plan.filter((bundle) => bundle.resources.includes(part.resourceKey)).length);
+      const available = Math.max(0, part.available - (usedInCompatiblePlan.get(part.resourceKey) ?? 0));
       if (available <= 0) return [];
       remainingResources.set(part.resourceKey, available);
       return [{ ...part, available }];
     }));
   }
+
   const missingPartOptions = new Map<ComponentCategory, StockOption[]>();
   for (const category of [...requiredCategories, "GPU" as const]) {
     missingPartOptions.set(category, (partsByCategory.get(category) ?? []).map((part) =>
@@ -375,11 +386,11 @@ export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBui
   }
 
   const catalogComplete = requiredCategories.every((category) => (partsByCategory.get(category)?.length ?? 0) > 0);
-  const purchaseBound = catalogComplete ? MAX_BUILDS : 0;
+  const purchaseBound = includePurchaseScenario && catalogComplete ? MAX_BUILDS : 0;
 
   let purchasePlan = currentPlan;
   let purchaseEnumeration = currentEnumeration;
-  if (catalogComplete && purchaseBound > 0) {
+  if (includePurchaseScenario && catalogComplete && purchaseBound > 0) {
     const purchasableOptions = new Map<ComponentCategory, StockOption[]>();
     for (const category of componentCategories) {
       const physical = physicalOptions.get(category) ?? [];
@@ -395,7 +406,7 @@ export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBui
   }
 
   const buildsNow = currentPlan.plan.length;
-  const buildsWithPurchases = catalogComplete && purchaseBound > 0
+  const buildsWithPurchases = includePurchaseScenario && catalogComplete && purchaseBound > 0
     ? Math.min(purchaseBound, purchasePlan.plan.length)
     : null;
   const purchasesByCategory: Partial<Record<ComponentCategory, number>> = {};
@@ -419,7 +430,6 @@ export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBui
     .sort((a, b) => a.quantity - b.quantity);
   const medianRemaining = remainingByCategory[Math.floor(remainingByCategory.length / 2)]?.quantity ?? 0;
   const lowestRemaining = remainingByCategory[0]?.quantity ?? 0;
-  // A modest one-unit difference is not enough; call it a bottleneck only below 70% of the median.
   const bottleneck = medianRemaining > 0 && lowestRemaining < medianRemaining && lowestRemaining / medianRemaining <= 0.7
     ? remainingByCategory[0].category
     : null;
@@ -435,10 +445,12 @@ export function calculateBuildCapacity(inventory: InventoryPool[], inProgressBui
     missingCatalogCategories: bottleneckCategories.filter((category) => (partsByCategory.get(category)?.length ?? 0) === 0),
     bottleneck,
     uncertainCombinations: currentEnumeration.uncertainCombinations,
-    searchExact: compatiblePlan.exact && currentPlan.exact && purchasePlan.exact && nearPlan.exact
-      && !currentEnumeration.candidateLimitReached && !purchaseEnumeration.candidateLimitReached,
+    searchExact: compatiblePlan.exact && currentPlan.exact && nearPlan.exact
+      && !currentEnumeration.candidateLimitReached
+      && (!includePurchaseScenario || (purchasePlan.exact && !purchaseEnumeration.candidateLimitReached)),
     searchLimitReached: compatiblePlan.searchLimitReached || currentPlan.searchLimitReached
-      || purchasePlan.searchLimitReached || nearPlan.searchLimitReached || currentEnumeration.candidateLimitReached
-      || purchaseEnumeration.candidateLimitReached || nearEnumeration.candidateLimitReached,
+      || nearPlan.searchLimitReached || currentEnumeration.candidateLimitReached
+      || nearEnumeration.candidateLimitReached
+      || (includePurchaseScenario && (purchasePlan.searchLimitReached || purchaseEnumeration.candidateLimitReached)),
   };
 }

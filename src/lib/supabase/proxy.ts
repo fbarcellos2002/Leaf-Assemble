@@ -2,10 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getSupabaseEnv } from "./env";
+import { sessionCookieOptions } from "./session-cookies";
 
 const publicPaths = new Set([
   "/login",
   "/forgot-password",
+  "/reset-password",
+  "/auth/callback",
+  "/auth/signout",
+]);
+
+const authenticatedAllowedPublicPaths = new Set([
   "/reset-password",
   "/auth/callback",
   "/auth/signout",
@@ -32,7 +39,7 @@ export async function updateSession(request: NextRequest) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options),
+          response.cookies.set(name, value, sessionCookieOptions(options)),
         );
       },
     },
@@ -45,7 +52,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (hasUser && isPublicPath && pathname !== "/auth/signout") {
+  if (hasUser && isPublicPath && !authenticatedAllowedPublicPaths.has(pathname)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

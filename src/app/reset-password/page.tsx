@@ -1,6 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
+import { BrandLogo } from "@/components/brand-logo";
+import {
+  maximumPasswordLength,
+  minimumPasswordLength,
+  passwordPolicyMessage,
+  passwordPolicyPattern,
+} from "@/lib/auth/password-policy";
+
 import { updatePassword } from "./actions";
+
+export const metadata: Metadata = {
+  title: "Nova senha",
+};
 
 type Props = { searchParams: Promise<{ error?: string }> };
 
@@ -8,33 +21,61 @@ export default async function ResetPasswordPage({ searchParams }: Props) {
   const { error } = await searchParams;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f5f7f2] px-5 py-12">
-      <section className="w-full max-w-md rounded-3xl border border-[#dce6d8] bg-white p-7 shadow-sm sm:p-9">
-        <p className="text-sm font-semibold tracking-[0.15em] text-[#5da52f] uppercase">Leaf Assemble</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#153b2a]">Defina uma nova senha</h1>
+    <main className="login-page">
+      <section aria-labelledby="reset-title" className="login-card">
+        <BrandLogo className="login-brand" href="/login" />
+        <div>
+          <p className="eyebrow">REDEFINIÇÃO DE SENHA</p>
+          <h1 id="reset-title" className="page-title">
+            Defina uma nova senha
+          </h1>
+          <p className="page-description">{passwordPolicyMessage}</p>
+        </div>
+
         {error ? (
-          <p role="alert" className="mt-5 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm leading-6 text-[#8d3c32]">
-            {error === "invalid-password" ? "Use pelo menos 12 caracteres." : "Não foi possível atualizar a senha. Solicite um novo link."}
+          <p role="alert" className="alert-banner alert-error mt-5">
+            {error === "invalid-password"
+              ? `As senhas devem ser iguais. ${passwordPolicyMessage}`
+              : "Não foi possível atualizar a senha. Solicite um novo link."}
           </p>
         ) : null}
-        <form action={updatePassword} className="mt-7 space-y-5">
-          <label className="block space-y-2 text-sm font-medium text-[#294333]">
+
+        <form action={updatePassword} className="mt-6 flex flex-col gap-4">
+          <label className="leaf-label">
             Nova senha
             <input
               autoComplete="new-password"
-              className="h-12 w-full rounded-xl border border-[#d9e2d8] px-4 text-base outline-none focus:border-[#5da52f] focus:ring-4 focus:ring-[#5da52f]/10"
-              minLength={12}
+              className="leaf-input"
+              maxLength={maximumPasswordLength}
+              minLength={minimumPasswordLength}
               name="password"
+              pattern={passwordPolicyPattern}
+              required
+              title={passwordPolicyMessage}
+              type="password"
+            />
+          </label>
+          <label className="leaf-label">
+            Confirmar nova senha
+            <input
+              autoComplete="new-password"
+              className="leaf-input"
+              maxLength={maximumPasswordLength}
+              minLength={minimumPasswordLength}
+              name="confirmation"
               required
               type="password"
             />
           </label>
-          <button className="h-12 w-full rounded-xl bg-[#153b2a] font-semibold text-white hover:bg-[#205138]" type="submit">
+          <button className="button button-primary h-[42px] w-full" type="submit">
             Salvar nova senha
           </button>
         </form>
-        <p className="mt-6 text-center text-sm">
-          <Link className="font-medium text-[#315b3c] hover:underline" href="/login">Voltar ao login</Link>
+
+        <p className="mt-5 text-center text-xs">
+          <Link className="font-semibold text-[var(--green-800)] hover:underline" href="/login">
+            Voltar ao login
+          </Link>
         </p>
       </section>
     </main>

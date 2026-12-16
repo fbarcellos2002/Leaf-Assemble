@@ -3,17 +3,18 @@
 import { useActionState, useRef, useState } from "react";
 import Link from "next/link";
 
+import { generateComponentDescription } from "@/lib/inventory/description";
+import { categoryLabels } from "@/lib/inventory/relations";
 import {
-  socketChoicesByManufacturer as defaultSocketChoices,
   componentCategories,
   type ComponentCategory,
   getProcessorGeneration,
   manufacturerChoices,
+  socketChoicesByManufacturer as defaultSocketChoices,
   specChoices,
   specFields,
   storageInterfaceRequiresSsd,
 } from "@/lib/inventory/specs";
-import { generateComponentDescription } from "@/lib/inventory/description";
 
 type FormState = { error: "invalid-input" | "invalid-specs" | "save-failed" | null; detail?: string };
 type SocketOptions = { Intel: readonly string[]; AMD: readonly string[] };
@@ -22,22 +23,21 @@ type Props = {
   socketChoicesByManufacturer?: SocketOptions;
 };
 
-const categoryLabels: Record<ComponentCategory, string> = {
-  CPU: "Processador",
-  MOTHERBOARD: "Placa-mãe",
-  RAM: "Memória RAM",
-  GPU: "Placa de vídeo (GPU)",
-  STORAGE: "Armazenamento",
-  PSU: "Fonte de alimentação",
-  CASE: "Gabinete",
-  CPU_COOLER: "Cooler do processador",
-};
+const optionalLotCategories = new Set<ComponentCategory>([
+  "CPU",
+  "MOTHERBOARD",
+  "GPU",
+  "STORAGE",
+]);
 
 export function ComponentForm({ action, socketChoicesByManufacturer = defaultSocketChoices }: Props) {
   const [formState, formAction, isPending] = useActionState(action, { error: null });
   const formRef = useRef<HTMLFormElement>(null);
   const [category, setCategory] = useState<ComponentCategory>("CPU");
-  const [specValues, setSpecValues] = useState<Record<string, string>>({ integratedGraphics: "false", activePfc: "false" });
+  const [specValues, setSpecValues] = useState<Record<string, string>>({
+    integratedGraphics: "false",
+    activePfc: "false",
+  });
   const [manufacturer, setManufacturer] = useState("");
   const [socketPlatform, setSocketPlatform] = useState<"Intel" | "AMD" | "">("");
   const [model, setModel] = useState("");
@@ -69,35 +69,68 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     }
   }
 
+  function isSpecFieldRequired(field: (typeof specFields)[ComponentCategory][number]) {
+    if (category !== "CPU_COOLER") return Boolean(field.required);
+    if (field.key === "socketBase") return true;
+    if (field.key === "socketAdapter") return specValues.socketBase !== "Genérico";
+    if (field.key === "adapterSockets") {
+      return specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true";
+    }
+    return Boolean(field.required);
+  }
+
   function missingRequiredFields() {
     const requiredNames = [
       "manufacturer",
       ...(category === "PSU" || category === "CASE" || category === "CPU_COOLER" ? [] : ["model"]),
       "quantity",
       ...(category === "RAM" && !lotNoInformation ? ["lotCode"] : []),
-      ...specFields[category].filter((field) => isSpecFieldRequired(field)).map((field) => `spec_${field.key}`),
+      ...specFields[category]
+        .filter((field) => isSpecFieldRequired(field))
+        .map((field) => `spec_${field.key}`),
     ];
     return requiredNames.filter((name) => {
       if (name === "manufacturer") return !manufacturer.trim();
-      if (name === "model") return category !== "MOTHERBOARD" && category !== "RAM" && category !== "STORAGE" && category !== "PSU" && category !== "CASE" && category !== "CPU_COOLER" && !model.trim();
-      if (name === "quantity") return quantity.trim() === "" || !Number.isInteger(Number(quantity)) || Number(quantity) < 0;
+      if (name === "model") {
+        return (
+          category !== "MOTHERBOARD" &&
+          category !== "RAM" &&
+          category !== "STORAGE" &&
+          category !== "PSU" &&
+          category !== "CASE" &&
+          category !== "CPU_COOLER" &&
+          !model.trim()
+        );
+      }
+      if (name === "quantity") {
+        return quantity.trim() === "" || !Number.isInteger(Number(quantity)) || Number(quantity) < 0;
+      }
       if (name === "lotCode") return !lotCode.trim();
       const field = specFields[category].find((item) => `spec_${item.key}` === name);
       const value = specValues[field?.key ?? ""]?.trim() ?? "";
       if (field?.type === "boolean") return value !== "true" && value !== "false";
-      if (field?.type === "text-list") return value.split(",").map((item) => item.trim()).filter(Boolean).length === 0;
-      if (field?.type === "number") return !value || !Number.isFinite(Number(value)) || Number(value) < (field.min ?? 0) || (field.key === "maxMemoryGb" && !Number.isInteger(Number(value)));
-      if (field?.type === "number-list") return value.split(",").map((item) => Number(item.trim())).filter((item) => Number.isFinite(item) && item > 0).length === 0;
+      if (field?.type === "text-list") {
+        return value
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean).length === 0;
+      }
+      if (field?.type === "number") {
+        return (
+          !value ||
+          !Number.isFinite(Number(value)) ||
+          Number(value) < (field.min ?? 0) ||
+          (field.key === "maxMemoryGb" && !Number.isInteger(Number(value)))
+        );
+      }
+      if (field?.type === "number-list") {
+        return value
+          .split(",")
+          .map((item) => Number(item.trim()))
+          .filter((item) => Number.isFinite(item) && item > 0).length === 0;
+      }
       return !value;
     });
-  }
-
-  function isSpecFieldRequired(field: (typeof specFields)[ComponentCategory][number]) {
-    if (category !== "CPU_COOLER") return Boolean(field.required);
-    if (field.key === "socketBase") return true;
-    if (field.key === "socketAdapter") return specValues.socketBase !== "Genérico";
-    if (field.key === "adapterSockets") return specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true";
-    return Boolean(field.required);
   }
 
   function storageInterfaceMax(option: string) {
@@ -105,7 +138,9 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
   }
 
   function showRequiredError(name: string) {
-    return invalidFields.has(name) ? <span className="text-xs font-semibold text-[#b42318]">Item obrigatório</span> : null;
+    return invalidFields.has(name) ? (
+      <span className="text-xs font-semibold text-[var(--red-800)]">Item obrigatório</span>
+    ) : null;
   }
 
   const previewSpecs: Record<string, unknown> = {};
@@ -115,12 +150,23 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     if (field.type === "boolean") previewSpecs[field.key] = value === "true";
     else if (field.type === "number") {
       if (Number.isFinite(Number(value))) previewSpecs[field.key] = Number(value);
-    } else if (field.type === "text-list") previewSpecs[field.key] = value.split(",").map((item) => item.trim()).filter(Boolean);
-    else if (field.type === "number-list") previewSpecs[field.key] = value.split(",").map(Number).filter(Number.isFinite);
-    else previewSpecs[field.key] = value;
+    } else if (field.type === "text-list") {
+      previewSpecs[field.key] = value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    } else if (field.type === "number-list") {
+      previewSpecs[field.key] = value.split(",").map(Number).filter(Number.isFinite);
+    } else previewSpecs[field.key] = value;
   }
-  const generatedDescription = generateComponentDescription(category, manufacturer, model, previewSpecs);
+  const generatedDescription = generateComponentDescription(
+    category,
+    manufacturer,
+    model,
+    previewSpecs,
+  );
   const allSocketChoices = [...socketChoicesByManufacturer.Intel, ...socketChoicesByManufacturer.AMD];
+  const supportsOptionalLot = optionalLotCategories.has(category);
 
   function renderSpecField(field: (typeof specFields)[ComponentCategory][number]) {
     const value = specValues[field.key] ?? "";
@@ -128,83 +174,133 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     const listField = field.type === "text-list" || field.type === "number-list";
     const placeholder = field.hint;
     const invalid = isSpecFieldRequired(field) && invalidFields.has(`spec_${field.key}`);
-    const inputClass = `h-12 w-full rounded-xl border bg-white px-3 font-normal ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`;
+    const inputClass = `leaf-input ${invalid ? "!border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : ""}`;
+    const selectClass = `leaf-select ${invalid ? "!border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : ""}`;
+
     if (category === "STORAGE" && field.key === "interface") {
       return (
-        <select className={inputClass} name="spec_interface" aria-label={field.label} value={value} required onChange={(event) => {
-          updateSpecValue("interface", event.target.value);
-          if (storageInterfaceRequiresSsd(event.target.value)) updateSpecValue("type", "SSD");
-        }}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name="spec_interface"
+          onChange={(event) => {
+            updateSpecValue("interface", event.target.value);
+            if (storageInterfaceRequiresSsd(event.target.value)) updateSpecValue("type", "SSD");
+          }}
+          required
+          value={value}
+        >
           <option value="">Selecione a interface</option>
-          {(specChoices.STORAGE?.interface ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+          {(specChoices.STORAGE?.interface ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </select>
       );
     }
+
     if (category === "STORAGE" && field.key === "type") {
       const lockedToSsd = storageInterfaceRequiresSsd(specValues.interface ?? "");
       return (
         <>
-          {lockedToSsd ? <input type="hidden" name="spec_type" value="SSD" /> : null}
+          {lockedToSsd ? <input name="spec_type" type="hidden" value="SSD" /> : null}
           <select
-            className={inputClass}
-            name={lockedToSsd ? undefined : "spec_type"}
             aria-label={field.label}
-            value={lockedToSsd ? "SSD" : value}
-            required
+            className={selectClass}
             disabled={lockedToSsd}
+            name={lockedToSsd ? undefined : "spec_type"}
             onChange={(event) => updateSpecValue("type", event.target.value)}
+            required
+            value={lockedToSsd ? "SSD" : value}
           >
             <option value="">Selecione o tipo</option>
-            {(specChoices.STORAGE?.type ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+            {(specChoices.STORAGE?.type ?? []).map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
           </select>
         </>
       );
     }
+
     if (category === "STORAGE" && field.key === "capacityGb") {
       return (
-        <select className={inputClass} name="spec_capacityGb" aria-label={field.label} value={value} required onChange={(event) => updateSpecValue("capacityGb", event.target.value)}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name="spec_capacityGb"
+          onChange={(event) => updateSpecValue("capacityGb", event.target.value)}
+          required
+          value={value}
+        >
           <option value="">Selecione a capacidade</option>
-          {(specChoices.STORAGE?.capacityGb ?? []).map((option) => <option key={option} value={option}>{option} GB</option>)}
+          {(specChoices.STORAGE?.capacityGb ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option} GB
+            </option>
+          ))}
         </select>
       );
     }
-    if ((category === "CPU" && field.key === "integratedGraphics") || (category === "PSU" && field.key === "activePfc")) {
+
+    if (
+      (category === "CPU" && field.key === "integratedGraphics") ||
+      (category === "PSU" && field.key === "activePfc")
+    ) {
       const checked = value === "true";
       return (
         <>
-          <input type="hidden" name={`spec_${field.key}`} value={checked ? "true" : value === "false" ? "false" : ""} />
-          <label className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 font-normal ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}>
+          <input
+            name={`spec_${field.key}`}
+            type="hidden"
+            value={checked ? "true" : value === "false" ? "false" : ""}
+          />
+          <label
+            className={`flex min-h-[42px] cursor-pointer items-center gap-3 rounded-lg border px-3 text-sm font-normal text-[var(--field-color)] ${
+              invalid ? "border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : "border-[var(--field-border)] bg-[var(--field-bg)]"
+            }`}
+          >
             <input
-              type="checkbox"
-              className="size-4 accent-[#315b3c]"
               checked={checked}
+              className="size-4 accent-[var(--green-700)]"
               onChange={(event) => updateSpecValue(field.key, event.target.checked ? "true" : "false")}
+              type="checkbox"
             />
             <span>{category === "CPU" ? "Possui gráficos integrados" : "Possui PFC ativo"}</span>
           </label>
         </>
       );
     }
+
     if (category === "RAM" && field.key === "ecc") {
       const checked = value === "true";
       return (
         <>
-          <input type="hidden" name="spec_ecc" value={checked ? "true" : "false"} />
-          <label className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 font-normal ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}>
+          <input name="spec_ecc" type="hidden" value={checked ? "true" : "false"} />
+          <label className="flex min-h-[42px] cursor-pointer items-center gap-3 rounded-lg border border-[var(--field-border)] bg-[var(--field-bg)] px-3 text-sm font-normal text-[var(--field-color)]">
             <input
-              type="checkbox"
-              className="size-4 accent-[#315b3c]"
               checked={checked}
+              className="size-4 accent-[var(--green-700)]"
               onChange={(event) => updateSpecValue(field.key, event.target.checked ? "true" : "false")}
+              type="checkbox"
             />
             <span>Possui ECC</span>
           </label>
         </>
       );
     }
+
     if (field.type === "boolean") {
       return (
-        <select className={inputClass} name={`spec_${field.key}`} aria-label={field.label} value={value} onChange={(event) => updateSpecValue(field.key, event.target.value)}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name={`spec_${field.key}`}
+          onChange={(event) => updateSpecValue(field.key, event.target.value)}
+          value={value}
+        >
           <option value="">Não informado</option>
           <option value="true">Sim</option>
           <option value="false">Não</option>
@@ -213,16 +309,33 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     }
 
     if (category === "CPU" && field.key === "socket") {
-      const options = manufacturer === "Intel"
-        ? socketChoicesByManufacturer.Intel
-        : manufacturer === "AMD" ? socketChoicesByManufacturer.AMD : [];
+      const socketOptions =
+        manufacturer === "Intel"
+          ? socketChoicesByManufacturer.Intel
+          : manufacturer === "AMD"
+            ? socketChoicesByManufacturer.AMD
+            : [];
       return (
-        <select className={inputClass} name={`spec_${field.key}`} aria-label={field.label} value={value} disabled={!options.length} required={field.required} onChange={(event) => {
-          updateSpecValue(field.key, event.target.value);
-          if (category === "CPU") updateSpecValue("generation", getProcessorGeneration(manufacturer, event.target.value) ?? "");
-        }}>
-          <option value="">{options.length ? "Selecione o socket" : "Selecione Intel ou AMD primeiro"}</option>
-          {options.map((socket) => <option key={socket} value={socket}>{socket}</option>)}
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          disabled={!socketOptions.length}
+          name={`spec_${field.key}`}
+          onChange={(event) => {
+            updateSpecValue(field.key, event.target.value);
+            updateSpecValue("generation", getProcessorGeneration(manufacturer, event.target.value) ?? "");
+          }}
+          required={field.required}
+          value={value}
+        >
+          <option value="">
+            {socketOptions.length ? "Selecione o socket" : "Selecione Intel ou AMD primeiro"}
+          </option>
+          {socketOptions.map((socket) => (
+            <option key={socket} value={socket}>
+              {socket}
+            </option>
+          ))}
         </select>
       );
     }
@@ -230,67 +343,101 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     if (category === "MOTHERBOARD" && field.key === "socket") {
       const sockets = socketPlatform ? socketChoicesByManufacturer[socketPlatform] : [];
       return (
-        <div className="grid grid-cols-1 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <select
-            className={`h-12 w-full rounded-xl border bg-white px-3 font-normal ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}
             aria-label="Plataforma do socket"
-            value={socketPlatform}
+            className={selectClass}
             onChange={(event) => {
               const nextPlatform = event.target.value as "Intel" | "AMD" | "";
               setSocketPlatform(nextPlatform);
               updateSpecValue("socket", "");
             }}
+            value={socketPlatform}
           >
             <option value="">Selecione Intel ou AMD</option>
             <option value="Intel">Intel (LGA)</option>
             <option value="AMD">AMD (AM)</option>
           </select>
-          <select className={inputClass} name="spec_socket" aria-label="Socket da placa-mãe" value={value} disabled={!sockets.length} required={field.required} onChange={(event) => updateSpecValue("socket", event.target.value)}>
-            <option value="">{sockets.length ? "Selecione o socket" : "Selecione Intel ou AMD primeiro"}</option>
-            {sockets.map((socket) => <option key={socket} value={socket}>{socket}</option>)}
+          <select
+            aria-label="Socket da placa-mãe"
+            className={selectClass}
+            disabled={!sockets.length}
+            name="spec_socket"
+            onChange={(event) => updateSpecValue("socket", event.target.value)}
+            required={field.required}
+            value={value}
+          >
+            <option value="">
+              {sockets.length ? "Selecione o socket" : "Selecione Intel ou AMD primeiro"}
+            </option>
+            {sockets.map((socket) => (
+              <option key={socket} value={socket}>
+                {socket}
+              </option>
+            ))}
           </select>
         </div>
       );
     }
 
     if (category === "MOTHERBOARD" && field.key === "storageInterfaces") {
-      const selected = value.split(",").map((item) => item.trim()).filter(Boolean);
+      const selected = value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
       const interfaces = specChoices.MOTHERBOARD?.storageInterfaces ?? [];
       return (
         <>
-          <input type="hidden" name="spec_storageInterfaces" value={selected.join(", ")} />
-          <div role="group" aria-label={field.label} className={`grid gap-2 rounded-xl border p-3 ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}>
+          <input name="spec_storageInterfaces" type="hidden" value={selected.join(", ")} />
+          <div
+            aria-label={field.label}
+            className={`grid gap-2 rounded-lg border p-3 ${
+              invalid ? "border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : "border-[var(--field-border)] bg-[var(--field-bg)]"
+            }`}
+            role="group"
+          >
             {interfaces.map((option) => {
               const checked = selected.includes(option);
               const countKey = `storageInterfaceCount:${option}`;
               return (
-                <div key={option} className="flex min-h-10 items-center gap-3 text-sm font-normal text-[#44594b]">
-                  <label className="flex min-w-0 flex-1 items-center gap-2">
+                <div
+                  key={option}
+                  className="flex min-h-9 items-center gap-3 text-sm font-normal text-[var(--ink-soft)]"
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                     <input
-                      type="checkbox"
-                      className="size-4 shrink-0 accent-[#315b3c]"
                       checked={checked}
+                      className="size-4 shrink-0 accent-[var(--green-700)]"
                       onChange={(event) => {
-                        const next = event.target.checked ? [...selected, option] : selected.filter((item) => item !== option);
+                        const next = event.target.checked
+                          ? [...selected, option]
+                          : selected.filter((item) => item !== option);
                         updateSpecValue(field.key, next.join(", "));
                         if (!event.target.checked) updateSpecValue(countKey, "");
                         else if (!specValues[countKey]) updateSpecValue(countKey, "1");
                       }}
+                      type="checkbox"
                     />
                     <span>{option}</span>
                   </label>
                   {checked ? (
                     <>
-                      <span className="text-xs text-[#718276]">Quantidade</span>
+                      <span className="text-xs text-[var(--muted)]">Quantidade</span>
                       <select
-                        className="h-9 w-20 rounded-lg border border-[#d9e2d8] bg-white px-2"
                         aria-label={`Quantidade de ${option}`}
+                        className="leaf-select h-9 w-20"
                         name={`spec_storageInterfaceCount_${interfaces.indexOf(option)}`}
-                        value={specValues[countKey] ?? "1"}
-                        required
                         onChange={(event) => updateSpecValue(countKey, event.target.value)}
+                        required
+                        value={specValues[countKey] ?? "1"}
                       >
-                        {Array.from({ length: storageInterfaceMax(option) }, (_, index) => String(index + 1)).map((count) => <option key={count} value={count}>{count}</option>)}
+                        {Array.from({ length: storageInterfaceMax(option) }, (_, index) =>
+                          String(index + 1),
+                        ).map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
                       </select>
                     </>
                   ) : null}
@@ -304,23 +451,38 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
 
     if (category === "CPU_COOLER" && field.key === "socketBase") {
       return (
-        <select className={inputClass} name="spec_socketBase" aria-label={field.label} value={value} required onChange={(event) => {
-          const nextBase = event.target.value;
-          updateSpecValue("socketBase", nextBase);
-          if (nextBase === "Genérico") {
-            updateSpecValue("socketAdapter", "");
-            updateSpecValue("adapterSockets", "");
-          } else if (specValues.socketBase === "Genérico") {
-            updateSpecValue("socketAdapter", "");
-          }
-          if (nextBase && nextBase !== "Genérico") {
-            const adapterSockets = specValues.adapterSockets?.split(",").map((socket) => socket.trim()).filter((socket) => socket && socket !== nextBase) ?? [];
-            updateSpecValue("adapterSockets", adapterSockets.join(", "));
-          }
-        }}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name="spec_socketBase"
+          onChange={(event) => {
+            const nextBase = event.target.value;
+            updateSpecValue("socketBase", nextBase);
+            if (nextBase === "Genérico") {
+              updateSpecValue("socketAdapter", "");
+              updateSpecValue("adapterSockets", "");
+            } else if (specValues.socketBase === "Genérico") {
+              updateSpecValue("socketAdapter", "");
+            }
+            if (nextBase && nextBase !== "Genérico") {
+              const adapterSockets =
+                specValues.adapterSockets
+                  ?.split(",")
+                  .map((socket) => socket.trim())
+                  .filter((socket) => socket && socket !== nextBase) ?? [];
+              updateSpecValue("adapterSockets", adapterSockets.join(", "));
+            }
+          }}
+          required
+          value={value}
+        >
           <option value="">Selecione o socket base</option>
           <option value="Genérico">Genérico</option>
-          {allSocketChoices.map((socket) => <option key={socket} value={socket}>{socket}</option>)}
+          {allSocketChoices.map((socket) => (
+            <option key={socket} value={socket}>
+              {socket}
+            </option>
+          ))}
         </select>
       );
     }
@@ -328,11 +490,21 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     if (category === "CPU_COOLER" && field.key === "socketAdapter") {
       const generic = specValues.socketBase === "Genérico";
       return (
-        <select className={inputClass} name={generic ? undefined : "spec_socketAdapter"} aria-label={field.label} value={generic ? "" : value} disabled={generic} required={!generic} onChange={(event) => {
-          updateSpecValue("socketAdapter", event.target.value);
-          if (event.target.value !== "true") updateSpecValue("adapterSockets", "");
-        }}>
-          <option value="">{generic ? "Não se aplica a cooler genérico" : "Selecione sim ou não"}</option>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          disabled={generic}
+          name={generic ? undefined : "spec_socketAdapter"}
+          onChange={(event) => {
+            updateSpecValue("socketAdapter", event.target.value);
+            if (event.target.value !== "true") updateSpecValue("adapterSockets", "");
+          }}
+          required={!generic}
+          value={generic ? "" : value}
+        >
+          <option value="">
+            {generic ? "Não se aplica a cooler genérico" : "Selecione sim ou não"}
+          </option>
           <option value="true">Sim</option>
           <option value="false">Não</option>
         </select>
@@ -340,21 +512,42 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     }
 
     if (category === "CPU_COOLER" && field.key === "adapterSockets") {
-      const selected = value.split(",").map((item) => item.trim()).filter(Boolean);
+      const selected = value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
       const base = specValues.socketBase;
       return (
         <>
-          <input type="hidden" name="spec_adapterSockets" value={selected.join(", ")} />
-          <div role="group" aria-label={field.label} className={`grid grid-cols-1 gap-2 rounded-xl border p-3 ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}>
-            {allSocketChoices.filter((socket) => socket !== base).map((socket) => (
-              <label key={socket} className="flex items-center gap-2 text-sm font-normal text-[#44594b]">
-                <input type="checkbox" className="size-4 shrink-0 accent-[#315b3c]" checked={selected.includes(socket)} onChange={(event) => {
-                  const next = event.target.checked ? [...selected, socket] : selected.filter((item) => item !== socket);
-                  updateSpecValue("adapterSockets", next.join(", "));
-                }} />
-                <span>{socket}</span>
-              </label>
-            ))}
+          <input name="spec_adapterSockets" type="hidden" value={selected.join(", ")} />
+          <div
+            aria-label={field.label}
+            className={`grid grid-cols-2 gap-2 rounded-lg border p-3 sm:grid-cols-3 ${
+              invalid ? "border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : "border-[var(--field-border)] bg-[var(--field-bg)]"
+            }`}
+            role="group"
+          >
+            {allSocketChoices
+              .filter((socket) => socket !== base)
+              .map((socket) => (
+                <label
+                  key={socket}
+                  className="flex cursor-pointer items-center gap-2 text-sm font-normal text-[var(--ink-soft)]"
+                >
+                  <input
+                    checked={selected.includes(socket)}
+                    className="size-4 shrink-0 accent-[var(--green-700)]"
+                    onChange={(event) => {
+                      const next = event.target.checked
+                        ? [...selected, socket]
+                        : selected.filter((item) => item !== socket);
+                      updateSpecValue("adapterSockets", next.join(", "));
+                    }}
+                    type="checkbox"
+                  />
+                  <span>{socket}</span>
+                </label>
+              ))}
           </div>
         </>
       );
@@ -362,44 +555,81 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
 
     if (category === "CPU_COOLER" && field.key === "coolerType") {
       return (
-        <select className={inputClass} name="spec_coolerType" aria-label={field.label} value={value} required onChange={(event) => updateSpecValue(field.key, event.target.value)}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name="spec_coolerType"
+          onChange={(event) => updateSpecValue(field.key, event.target.value)}
+          required
+          value={value}
+        >
           <option value="">Selecione o tipo</option>
-          {(options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+          {(options ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </select>
       );
     }
 
     if (category === "MOTHERBOARD" && field.key === "supportedMemoryFrequenciesMhz") {
-      const selectedValue = value.split(",").map((item) => item.trim()).filter(Boolean)[0] ?? "";
+      const selectedValue =
+        value
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)[0] ?? "";
       return (
         <>
-          <input type="hidden" name={`spec_${field.key}`} value={selectedValue} />
-          <select className={inputClass} aria-label={field.label} value={selectedValue} required={field.required} onChange={(event) => updateSpecValue(field.key, event.target.value)}>
+          <input name={`spec_${field.key}`} type="hidden" value={selectedValue} />
+          <select
+            aria-label={field.label}
+            className={selectClass}
+            onChange={(event) => updateSpecValue(field.key, event.target.value)}
+            required={field.required}
+            value={selectedValue}
+          >
             <option value="">Selecione uma frequência</option>
-            {(options ?? []).map((option) => <option key={option} value={option}>{option} {field.unit}</option>)}
+            {(options ?? []).map((option) => (
+              <option key={option} value={option}>
+                {option} {field.unit}
+              </option>
+            ))}
           </select>
         </>
       );
     }
 
     if (options?.length && listField) {
-      const selected = value.split(",").map((item) => item.trim()).filter(Boolean);
+      const selected = value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
       return (
         <>
-          <input type="hidden" name={`spec_${field.key}`} value={selected.join(", ")} />
-          <div role="group" aria-label={field.label} className={`grid grid-cols-1 gap-2 rounded-xl border p-3 ${invalid ? "border-[#b42318] ring-1 ring-[#b42318]" : "border-[#d9e2d8]"}`}>
+          <input name={`spec_${field.key}`} type="hidden" value={selected.join(", ")} />
+          <div
+            aria-label={field.label}
+            className={`grid grid-cols-2 gap-2 rounded-lg border p-3 sm:grid-cols-3 ${
+              invalid ? "border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : "border-[var(--field-border)] bg-[var(--field-bg)]"
+            }`}
+            role="group"
+          >
             {options.map((option) => (
-              <label key={option} className="flex items-center gap-2 text-sm font-normal text-[#44594b]">
+              <label
+                key={option}
+                className="flex cursor-pointer items-center gap-2 text-sm font-normal text-[var(--ink-soft)]"
+              >
                 <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-[#315b3c]"
                   checked={selected.includes(option)}
+                  className="size-4 shrink-0 accent-[var(--green-700)]"
                   onChange={(event) => {
                     const next = event.target.checked
                       ? [...selected, option]
                       : selected.filter((item) => item !== option);
                     updateSpecValue(field.key, next.join(", "));
                   }}
+                  type="checkbox"
                 />
                 <span>{option}</span>
               </label>
@@ -409,29 +639,26 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
       );
     }
 
-    if (options?.length && category === "MOTHERBOARD") {
+    if (
+      options?.length &&
+      (category === "MOTHERBOARD" || category === "RAM" || category === "GPU" || category === "PSU")
+    ) {
       return (
-        <select className={inputClass} name={`spec_${field.key}`} aria-label={field.label} value={value} required={field.required} onChange={(event) => updateSpecValue(field.key, event.target.value)}>
+        <select
+          aria-label={field.label}
+          className={selectClass}
+          name={`spec_${field.key}`}
+          onChange={(event) => updateSpecValue(field.key, event.target.value)}
+          required={field.required}
+          value={value}
+        >
           <option value="">Selecione uma opção</option>
-          {options.map((option) => <option key={option} value={option}>{option}{field.unit ? ` ${field.unit}` : ""}</option>)}
-        </select>
-      );
-    }
-
-    if (options?.length && category === "RAM") {
-      return (
-        <select className={inputClass} name={`spec_${field.key}`} aria-label={field.label} value={value} required={field.required} onChange={(event) => updateSpecValue(field.key, event.target.value)}>
-          <option value="">Selecione uma opção</option>
-          {options.map((option) => <option key={option} value={option}>{option}{field.unit ? ` ${field.unit}` : ""}</option>)}
-        </select>
-      );
-    }
-
-    if (options?.length && (category === "GPU" || category === "PSU")) {
-      return (
-        <select className={inputClass} name={`spec_${field.key}`} aria-label={field.label} value={value} required={field.required} onChange={(event) => updateSpecValue(field.key, event.target.value)}>
-          <option value="">Selecione uma opção</option>
-          {options.map((option) => <option key={option} value={option}>{option}{field.unit ? ` ${field.unit}` : field.key === "vramGb" ? " GB" : ""}</option>)}
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+              {field.unit ? ` ${field.unit}` : field.key === "vramGb" ? " GB" : ""}
+            </option>
+          ))}
         </select>
       );
     }
@@ -440,31 +667,36 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     return (
       <>
         <input
-          className={inputClass}
-          name={`spec_${field.key}`}
           aria-label={field.label}
-          type={field.type === "number" ? "number" : "text"}
-          min={field.type === "number" ? String(field.min ?? 0) : undefined}
-          step={field.type === "number" ? field.key === "maxMemoryGb" ? "1" : "any" : undefined}
-          required={field.required}
-          readOnly={category === "CPU" && field.key === "generation"}
+          className={inputClass}
           inputMode={field.type === "number" || field.type === "number-list" ? "decimal" : "text"}
           list={options?.length ? datalistId : undefined}
-          placeholder={placeholder ?? (listField ? "Separe os valores por vírgula" : undefined)}
-          value={value}
-          onWheel={field.type === "number" ? (event) => event.currentTarget.blur() : undefined}
+          min={field.type === "number" ? String(field.min ?? 0) : undefined}
+          name={`spec_${field.key}`}
           onChange={(event) => updateSpecValue(field.key, event.target.value)}
+          onWheel={field.type === "number" ? (event) => event.currentTarget.blur() : undefined}
+          placeholder={placeholder ?? (listField ? "Separe os valores por vírgula" : undefined)}
+          readOnly={category === "CPU" && field.key === "generation"}
+          required={field.required}
+          step={field.type === "number" ? (field.key === "maxMemoryGb" ? "1" : "any") : undefined}
+          type={field.type === "number" ? "number" : "text"}
+          value={value}
         />
-        {options?.length ? <datalist id={datalistId}>{options.map((option) => <option key={option} value={option} />)}</datalist> : null}
+        {options?.length ? (
+          <datalist id={datalistId}>
+            {options.map((option) => (
+              <option key={option} value={option} />
+            ))}
+          </datalist>
+        ) : null}
       </>
     );
   }
 
   return (
     <form
-      ref={formRef}
       action={formAction}
-      className="mt-7 space-y-5"
+      className="space-y-5"
       noValidate
       onSubmit={(event) => {
         const missing = missingRequiredFields();
@@ -475,15 +707,19 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
         event.preventDefault();
         setInvalidFields(new Set(missing));
         window.requestAnimationFrame(() => {
-          const firstInvalid = [...(formRef.current?.querySelectorAll<HTMLElement>("[data-required-field]") ?? [])]
-            .find((element) => element.dataset.requiredField === missing[0]);
+          const firstInvalid = [
+            ...(formRef.current?.querySelectorAll<HTMLElement>("[data-required-field]") ?? []),
+          ].find((element) => element.dataset.requiredField === missing[0]);
           firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
-          firstInvalid?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button")?.focus({ preventScroll: true });
+          firstInvalid
+            ?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button")
+            ?.focus({ preventScroll: true });
         });
       }}
+      ref={formRef}
     >
       {formState.error ? (
-        <p role="alert" className="rounded-xl bg-[#fff5f3] px-4 py-3 text-sm text-[#8d3c32]">
+        <p role="alert" className="alert-banner alert-error">
           {formState.error === "invalid-input"
             ? "Confira os campos obrigatórios e os valores informados. Os dados preenchidos foram mantidos."
             : formState.error === "invalid-specs"
@@ -491,17 +727,24 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
               : `Não foi possível cadastrar a peça. ${formState.detail ?? "Os dados preenchidos foram mantidos; tente novamente."}`}
         </p>
       ) : null}
-      <div className="max-w-xl">
-        <label className="grid gap-2 text-sm font-semibold text-[#294333]" htmlFor="component-category">
+
+      <div className="max-w-md">
+        <label className="leaf-label" htmlFor="component-category">
           Categoria
           <select
+            className="leaf-select"
             id="component-category"
-            className="h-12 rounded-xl border border-[#d9e2d8] bg-white px-3 font-normal"
             name="category"
             onChange={(event) => {
               const nextCategory = event.target.value as ComponentCategory;
               setCategory(nextCategory);
-              setSpecValues(nextCategory === "CPU" ? { integratedGraphics: "false" } : nextCategory === "PSU" ? { activePfc: "false" } : {});
+              setSpecValues(
+                nextCategory === "CPU"
+                  ? { integratedGraphics: "false" }
+                  : nextCategory === "PSU"
+                    ? { activePfc: "false" }
+                    : {},
+              );
               setManufacturer("");
               setSocketPlatform("");
               setModel("");
@@ -515,190 +758,332 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
             value={category}
           >
             {componentCategories.map((item) => (
-              <option key={item} value={item}>{categoryLabels[item]}</option>
+              <option key={item} value={item}>
+                {categoryLabels[item]}
+              </option>
             ))}
           </select>
         </label>
       </div>
 
-      <div className="space-y-8 rounded-3xl border border-[#dce6d8] bg-white p-6 shadow-sm sm:p-8">
+      <div className="panel panel-padded space-y-7">
         <section>
-          <h2 className="text-lg font-semibold text-[#153b2a]">Identificação</h2>
-          <div className="mt-4 grid grid-cols-1 gap-4">
-            <div data-required-field="manufacturer" className={`grid gap-2 rounded-xl text-sm font-medium text-[#294333] ${invalidFields.has("manufacturer") ? "border border-[#b42318] p-3" : ""}`}>
-              <label htmlFor="component-manufacturer">Fabricante</label>
+          <p className="panel-kicker">CADASTRO</p>
+          <h2 className="text-base font-bold text-[var(--ink-strong)]">Identificação</h2>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div
+              className={`grid gap-1.5 rounded-lg ${invalidFields.has("manufacturer") ? "border border-[var(--red-800)] p-3" : ""}`}
+              data-required-field="manufacturer"
+            >
+              <label className="leaf-label" htmlFor="component-manufacturer">
+                Fabricante
+              </label>
               {manufacturerChoices[category] ? (
                 <select
+                  className={`leaf-select ${invalidFields.has("manufacturer") ? "!border-[var(--red-800)]" : ""}`}
                   id="component-manufacturer"
-                  className={`h-12 w-full rounded-xl border bg-white px-3 font-normal ${invalidFields.has("manufacturer") ? "border-[#b42318]" : "border-[#d9e2d8]"}`}
                   name="manufacturer"
+                  onChange={(event) => updateManufacturer(event.target.value)}
                   required
                   value={manufacturer}
-                  onChange={(event) => updateManufacturer(event.target.value)}
                 >
                   <option value="">Selecione o fabricante</option>
-                  {manufacturerChoices[category]?.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {manufacturerChoices[category]?.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
                 </select>
-              ) : <input
-                id="component-manufacturer"
-                className={`h-12 w-full rounded-xl border px-3 font-normal ${invalidFields.has("manufacturer") ? "border-[#b42318]" : "border-[#d9e2d8]"}`}
-                name="manufacturer"
-                required
-                maxLength={100}
-                autoComplete="off"
-                placeholder="Fabricante"
-                value={manufacturer}
-                onChange={(event) => updateManufacturer(event.target.value)}
-              />}
-              {showRequiredError("manufacturer")}
-            </div>
-            {category !== "RAM" && category !== "STORAGE" && category !== "PSU" && category !== "CPU_COOLER" ? <div data-required-field="model" className={`grid gap-2 rounded-xl text-sm font-medium text-[#294333] ${invalidFields.has("model") ? "border border-[#b42318] p-3" : ""}`}>
-              <label htmlFor="component-model">Modelo</label>
-              <input
-                id="component-model"
-                className={`h-12 w-full rounded-xl border px-3 font-normal ${invalidFields.has("model") ? "border-[#b42318]" : "border-[#d9e2d8]"}`}
-                name="model"
-                required={category !== "MOTHERBOARD" && category !== "CASE"}
-                aria-invalid={invalidFields.has("model")}
-                maxLength={140}
-                autoComplete="off"
-                placeholder={category === "CPU" ? manufacturer === "AMD" ? "Ex.: Ryzen 5 5600" : "Ex.: i3-9100F" : category === "GPU" ? "Ex.: GeForce RTX 4060" : "Ex.: modelo do componente"}
-                value={model}
-                onChange={(event) => {
-                  setModel(event.target.value);
-                  setInvalidFields((current) => {
-                    const next = new Set(current);
-                    next.delete("model");
-                    return next;
-                  });
-                }}
-              />
-              {category === "CPU" && manufacturer === "Intel" ? <a className="w-fit text-xs font-medium text-[#426d35] underline underline-offset-2" href="https://www.intel.com/content/www/us/en/ark.html" rel="noreferrer" target="_blank">Consultar processadores no Intel ARK</a> : null}
-              {category === "CPU" && manufacturer === "AMD" ? <a className="w-fit text-xs font-medium text-[#426d35] underline underline-offset-2" href="https://www.amd.com/en/products/specifications/processors.html" rel="noreferrer" target="_blank">Consultar lista oficial de processadores AMD</a> : null}
-              {category !== "MOTHERBOARD" && category !== "CASE" ? showRequiredError("model") : null}
-            </div> : null}
-          </div>
-        </section>
-
-      <section>
-        <div>
-          <h2 className="text-lg font-semibold text-[#153b2a]">Especificações técnicas</h2>
-          <p className="mt-1 text-sm leading-6 text-[#718276]">
-            {category === "CPU"
-              ? "Preencha os dados conhecidos. A geração é preenchida automaticamente de acordo com o socket."
-              : "Preencha manualmente o que souber. Use as opções padronizadas ou informe um valor personalizado quando necessário."}
-          </p>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-4">
-          {specFields[category].filter((field) => category !== "CPU_COOLER" || field.key !== "adapterSockets" || specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true").map((field) => {
-            const required = isSpecFieldRequired(field);
-            return (
-            <div
-              key={field.key}
-              data-required-field={required ? `spec_${field.key}` : undefined}
-              className={`grid gap-2 text-sm font-medium text-[#294333] ${required && invalidFields.has(`spec_${field.key}`) ? "rounded-xl border border-[#b42318] p-3" : ""}`}
-            >
-              <p>{field.label}{field.unit ? ` (${field.unit})` : ""} {required ? showRequiredError(`spec_${field.key}`) : null}</p>
-              {renderSpecField(field)}
-              {field.hint && field.type === "boolean" ? <span className="text-xs font-normal text-[#7b897f]">{field.hint}</span> : null}
-            </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section>
-        <h2 className="text-lg font-semibold text-[#153b2a]">Descrição automática</h2>
-        <p className="mt-1 text-sm leading-6 text-[#718276]">A descrição combina o nome da peça com fabricante e especificações técnicas importantes para a montagem.</p>
-        <div className="mt-4 grid grid-cols-1 gap-4">
-          <div className="rounded-xl border border-[#dce6d8] bg-[#f7f9f5] p-4">
-            <p className="text-xs font-semibold tracking-wide text-[#718276] uppercase">Descrição gerada</p>
-            <p className="mt-2 font-medium text-[#294333]">{generatedDescription === manufacturer.trim() ? "Preencha as especificações principais para montar a descrição." : generatedDescription}</p>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2 className="text-lg font-semibold text-[#153b2a]">Quantidade inicial</h2>
-        <p className="mt-1 text-sm leading-6 text-[#718276]">Informe quantas unidades existem.{category === "RAM" ? " Informe o lote ou marque Sem Informação." : category !== "CPU" && category !== "MOTHERBOARD" && category !== "GPU" && category !== "STORAGE" && category !== "PSU" && category !== "CASE" && category !== "CPU_COOLER" ? " O código de lote é opcional." : ""}</p>
-        <div className="mt-4 grid grid-cols-1 gap-4">
-          <div data-required-field="quantity" className={`grid gap-2 rounded-xl text-sm font-medium text-[#294333] ${invalidFields.has("quantity") ? "border border-[#b42318] p-3" : ""}`}>
-            <label htmlFor="component-quantity">Quantidade</label>
-            <input id="component-quantity" className={`h-12 w-full rounded-xl border px-3 font-normal ${invalidFields.has("quantity") ? "border-[#b42318]" : "border-[#d9e2d8]"}`} name="quantity" type="number" min="0" max="100000" step="1" value={quantity} onWheel={(event) => event.currentTarget.blur()} onChange={(event) => {
-              setQuantity(event.target.value);
-              setInvalidFields((current) => {
-                const next = new Set(current);
-                next.delete("quantity");
-                return next;
-              });
-            }} required />
-            {showRequiredError("quantity")}
-          </div>
-          {category === "RAM" ? (
-            <div data-required-field="lotCode" className={`grid gap-3 rounded-xl text-sm font-medium text-[#294333] ${invalidFields.has("lotCode") ? "border border-[#b42318] p-3" : ""}`}>
-              <label htmlFor="component-lot-code">Lote</label>
-              <input type="hidden" name="lotNoInformation" value={lotNoInformation ? "true" : "false"} />
-              {lotNoInformation ? (
-                <input type="hidden" name="lotCode" value="Sem Informação" />
               ) : (
                 <input
-                  id="component-lot-code"
-                  className={`h-12 w-full rounded-xl border px-3 font-normal ${invalidFields.has("lotCode") ? "border-[#b42318]" : "border-[#d9e2d8]"}`}
-                  name="lotCode"
-                  maxLength={80}
-                  value={lotCode}
+                  autoComplete="off"
+                  className={`leaf-input ${invalidFields.has("manufacturer") ? "!border-[var(--red-800)]" : ""}`}
+                  id="component-manufacturer"
+                  maxLength={100}
+                  name="manufacturer"
+                  onChange={(event) => updateManufacturer(event.target.value)}
+                  placeholder="Fabricante"
                   required
+                  value={manufacturer}
+                />
+              )}
+              {showRequiredError("manufacturer")}
+            </div>
+
+            {category !== "RAM" &&
+            category !== "STORAGE" &&
+            category !== "PSU" &&
+            category !== "CPU_COOLER" ? (
+              <div
+                className={`grid gap-1.5 rounded-lg ${invalidFields.has("model") ? "border border-[var(--red-800)] p-3" : ""}`}
+                data-required-field="model"
+              >
+                <label className="leaf-label" htmlFor="component-model">
+                  Modelo
+                </label>
+                <input
+                  aria-invalid={invalidFields.has("model")}
+                  autoComplete="off"
+                  className={`leaf-input ${invalidFields.has("model") ? "!border-[var(--red-800)]" : ""}`}
+                  id="component-model"
+                  maxLength={140}
+                  name="model"
                   onChange={(event) => {
-                    setLotCode(event.target.value);
+                    setModel(event.target.value);
                     setInvalidFields((current) => {
                       const next = new Set(current);
-                      next.delete("lotCode");
+                      next.delete("model");
                       return next;
                     });
                   }}
+                  placeholder={
+                    category === "CPU"
+                      ? manufacturer === "AMD"
+                        ? "Ex.: Ryzen 5 5600"
+                        : "Ex.: i3-9100F"
+                      : category === "GPU"
+                        ? "Ex.: GeForce RTX 4060"
+                        : "Ex.: modelo do componente"
+                  }
+                  required={category !== "MOTHERBOARD" && category !== "CASE"}
+                  value={model}
                 />
-              )}
-              <label className="flex items-center gap-2 text-sm font-normal text-[#44594b]">
-                <input type="checkbox" className="size-4 accent-[#315b3c]" checked={lotNoInformation} onChange={(event) => {
-                  setLotNoInformation(event.target.checked);
+                {category === "CPU" && manufacturer === "Intel" ? (
+                  <a
+                    className="w-fit text-xs font-semibold text-[var(--green-700)] hover:underline"
+                    href="https://www.intel.com/content/www/us/en/ark.html"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    Consultar processadores no Intel ARK ↗
+                  </a>
+                ) : null}
+                {category === "CPU" && manufacturer === "AMD" ? (
+                  <a
+                    className="w-fit text-xs font-semibold text-[var(--green-700)] hover:underline"
+                    href="https://www.amd.com/en/products/specifications/processors.html"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    Consultar lista oficial de processadores AMD ↗
+                  </a>
+                ) : null}
+                {category !== "MOTHERBOARD" && category !== "CASE"
+                  ? showRequiredError("model")
+                  : null}
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="border-t border-[var(--line-soft)] pt-6">
+          <p className="panel-kicker">COMPATIBILIDADE</p>
+          <h2 className="text-base font-bold text-[var(--ink-strong)]">Especificações técnicas</h2>
+          <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+            {category === "CPU"
+              ? "Preencha os dados conhecidos. A geração é preenchida automaticamente de acordo com o socket."
+              : "Preencha manualmente o que souber usando as opções padronizadas."}
+          </p>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {specFields[category]
+              .filter(
+                (field) =>
+                  category !== "CPU_COOLER" ||
+                  field.key !== "adapterSockets" ||
+                  (specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true"),
+              )
+              .map((field) => {
+                const required = isSpecFieldRequired(field);
+                const fullWidth =
+                  field.type === "text-list" ||
+                  (category === "MOTHERBOARD" && field.key === "socket");
+                return (
+                  <div
+                    key={field.key}
+                    className={`grid gap-1.5 text-xs font-semibold text-[var(--field-label-color)] ${
+                      fullWidth ? "sm:col-span-2" : ""
+                    } ${required && invalidFields.has(`spec_${field.key}`) ? "rounded-lg border border-[var(--red-800)] p-3" : ""}`}
+                    data-required-field={required ? `spec_${field.key}` : undefined}
+                  >
+                    <p className="flex items-center justify-between gap-2">
+                      <span>
+                        {field.label}
+                        {field.unit ? ` (${field.unit})` : ""}
+                      </span>
+                      {required ? showRequiredError(`spec_${field.key}`) : null}
+                    </p>
+                    {renderSpecField(field)}
+                    {field.hint && field.type === "boolean" ? (
+                      <span className="text-xs font-normal text-[var(--muted)]">{field.hint}</span>
+                    ) : null}
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+
+        <section className="border-t border-[var(--line-soft)] pt-6">
+          <p className="panel-kicker">PRÉ-VISUALIZAÇÃO</p>
+          <h2 className="text-base font-bold text-[var(--ink-strong)]">Descrição automática</h2>
+          <div className="mt-3 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-4">
+            <p className="text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
+              Descrição gerada
+            </p>
+            <p className="mt-1.5 text-sm font-semibold text-[var(--ink-strong)]">
+              {generatedDescription === manufacturer.trim() || !generatedDescription
+                ? "Preencha as especificações principais para montar a descrição."
+                : generatedDescription}
+            </p>
+          </div>
+        </section>
+
+        <section className="border-t border-[var(--line-soft)] pt-6">
+          <p className="panel-kicker">ESTOQUE INICIAL</p>
+          <h2 className="text-base font-bold text-[var(--ink-strong)]">Quantidade e lote</h2>
+          <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+            Informe quantas unidades existem.
+            {category === "RAM"
+              ? " Informe o lote ou marque Sem Informação."
+              : supportsOptionalLot
+                ? " O código de lote e as observações são opcionais."
+                : ""}
+          </p>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div
+              className={`grid gap-1.5 rounded-lg ${invalidFields.has("quantity") ? "border border-[var(--red-800)] p-3" : ""}`}
+              data-required-field="quantity"
+            >
+              <label className="leaf-label" htmlFor="component-quantity">
+                Quantidade
+              </label>
+              <input
+                className={`leaf-input ${invalidFields.has("quantity") ? "!border-[var(--red-800)]" : ""}`}
+                id="component-quantity"
+                max="100000"
+                min="0"
+                name="quantity"
+                onChange={(event) => {
+                  setQuantity(event.target.value);
                   setInvalidFields((current) => {
                     const next = new Set(current);
-                    next.delete("lotCode");
+                    next.delete("quantity");
                     return next;
                   });
-                }} />
-                Sem Informação
-              </label>
-              {showRequiredError("lotCode")}
+                }}
+                onWheel={(event) => event.currentTarget.blur()}
+                required
+                step="1"
+                type="number"
+                value={quantity}
+              />
+              {showRequiredError("quantity")}
             </div>
-          ) : null}
-          {category !== "CPU" && category !== "MOTHERBOARD" && category !== "RAM" && category !== "GPU" && category !== "STORAGE" && category !== "PSU" && category !== "CASE" && category !== "CPU_COOLER" ? (
-            <div className="sm:col-span-2">
-              <label className="flex items-center gap-2 text-sm font-medium text-[#294333]">
-                <input type="checkbox" className="size-4 accent-[#315b3c]" checked={showLotDetails} onChange={(event) => setShowLotDetails(event.target.checked)} />
-                Informar lote ou observações
-              </label>
-              {showLotDetails ? (
-                <div className="mt-3 grid grid-cols-1 gap-4">
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
-                    Código do lote (opcional)
-                    <input className="h-12 w-full rounded-xl border border-[#d9e2d8] px-3 font-normal" name="lotCode" maxLength={80} value={lotCode} onChange={(event) => setLotCode(event.target.value)} />
-                  </label>
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
-                    Observações do lote (opcional)
-                    <input className="h-12 w-full rounded-xl border border-[#d9e2d8] px-3 font-normal" name="notes" maxLength={500} value={lotNotes} onChange={(event) => setLotNotes(event.target.value)} />
-                  </label>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </section>
 
-      <div className="flex flex-wrap gap-3 border-t border-[#e7ede4] pt-6">
-        <button className="h-12 rounded-xl bg-[#153b2a] px-6 font-semibold text-white hover:bg-[#205138] disabled:opacity-60" type="submit" disabled={isPending}>{isPending ? "Salvando…" : "Cadastrar componente"}</button>
-        <Link className="flex h-12 items-center rounded-xl border border-[#d9e2d8] px-5 font-medium text-[#315b3c] hover:bg-[#f5f7f2]" href="/estoque">Cancelar</Link>
-      </div>
+            {category === "RAM" ? (
+              <div
+                className={`grid gap-2.5 rounded-lg ${invalidFields.has("lotCode") ? "border border-[var(--red-800)] p-3" : ""}`}
+                data-required-field="lotCode"
+              >
+                <label className="leaf-label" htmlFor="component-lot-code">
+                  Lote
+                </label>
+                <input
+                  name="lotNoInformation"
+                  type="hidden"
+                  value={lotNoInformation ? "true" : "false"}
+                />
+                {lotNoInformation ? (
+                  <input name="lotCode" type="hidden" value="Sem Informação" />
+                ) : (
+                  <input
+                    className={`leaf-input ${invalidFields.has("lotCode") ? "!border-[var(--red-800)]" : ""}`}
+                    id="component-lot-code"
+                    maxLength={80}
+                    name="lotCode"
+                    onChange={(event) => {
+                      setLotCode(event.target.value);
+                      setInvalidFields((current) => {
+                        const next = new Set(current);
+                        next.delete("lotCode");
+                        return next;
+                      });
+                    }}
+                    required
+                    value={lotCode}
+                  />
+                )}
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink-soft)]">
+                  <input
+                    checked={lotNoInformation}
+                    className="size-4 accent-[var(--green-700)]"
+                    onChange={(event) => {
+                      setLotNoInformation(event.target.checked);
+                      setInvalidFields((current) => {
+                        const next = new Set(current);
+                        next.delete("lotCode");
+                        return next;
+                      });
+                    }}
+                    type="checkbox"
+                  />
+                  Sem Informação
+                </label>
+                {showRequiredError("lotCode")}
+              </div>
+            ) : null}
+
+            {supportsOptionalLot ? (
+              <div className="sm:col-span-2">
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--ink-soft)]">
+                  <input
+                    checked={showLotDetails}
+                    className="size-4 accent-[var(--green-700)]"
+                    onChange={(event) => setShowLotDetails(event.target.checked)}
+                    type="checkbox"
+                  />
+                  Informar lote ou observações (opcional)
+                </label>
+                {showLotDetails ? (
+                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="leaf-label">
+                      Código do lote (opcional)
+                      <input
+                        className="leaf-input"
+                        maxLength={80}
+                        name="lotCode"
+                        onChange={(event) => setLotCode(event.target.value)}
+                        value={lotCode}
+                      />
+                    </label>
+                    <label className="leaf-label">
+                      Observações do lote (opcional)
+                      <input
+                        className="leaf-input"
+                        maxLength={500}
+                        name="notes"
+                        onChange={(event) => setLotNotes(event.target.value)}
+                        value={lotNotes}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        <div className="flex flex-wrap gap-3 border-t border-[var(--line-soft)] pt-5">
+          <button
+            className="button button-primary h-[42px] px-5"
+            disabled={isPending}
+            type="submit"
+          >
+            {isPending ? "Salvando…" : "Cadastrar componente"}
+          </button>
+          <Link className="button button-secondary h-[42px] px-5" href="/estoque">
+            Cancelar
+          </Link>
+        </div>
       </div>
     </form>
   );

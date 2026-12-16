@@ -1,9 +1,81 @@
 import { describe, expect, it } from "vitest";
 
-import { evaluateCompatibility } from "@/lib/compatibility/engine";
+import { evaluateCompatibility, storageInterfaceSupported } from "@/lib/compatibility/engine";
 import { calculateBuildCapacity, type InventoryPool } from "@/lib/inventory/capacity";
 
-describe("processadores e memória", () => {
+function createCompatibleInventory(overrides?: Partial<Record<InventoryPool["category"], number>>): InventoryPool[] {
+  const qty = (category: InventoryPool["category"]) => overrides?.[category] ?? 1;
+  return [
+    {
+      id: "cpu",
+      category: "CPU",
+      manufacturer: "Intel",
+      model: "Processador com iGPU",
+      specs: { socket: "LGA 1700", memoryTypes: ["DDR4"], integratedGraphics: true, tdpW: 65 },
+      lots: [{ id: "cpu-lot", lotCode: null, available: qty("CPU") }],
+    },
+    {
+      id: "board",
+      category: "MOTHERBOARD",
+      manufacturer: "Marca de teste",
+      model: "Placa-mãe",
+      specs: {
+        socket: "LGA 1700",
+        memoryType: "DDR4",
+        memorySlots: 4,
+        maxMemoryGb: 64,
+        supportedMemoryFrequenciesMhz: [3200],
+        storageInterfaces: ["M.2 NVMe"],
+        storageInterfaceCounts: { "M.2 NVMe": 1 },
+        pcieSlots: 1,
+        formFactor: "ATX",
+      },
+      lots: [{ id: "board-lot", lotCode: "B-1", available: qty("MOTHERBOARD") }],
+    },
+    {
+      id: "ram",
+      category: "RAM",
+      manufacturer: "Marca de teste",
+      model: "Memória RAM",
+      specs: { memoryType: "DDR4", capacityGb: 16, frequencyMhz: 3200, formFactor: "DIMM", ecc: false },
+      lots: [{ id: "ram-lot", lotCode: "R-1", available: qty("RAM") }],
+    },
+    {
+      id: "cooler",
+      category: "CPU_COOLER",
+      manufacturer: "Marca de teste",
+      model: "Cooler compatível",
+      specs: { socketBase: "LGA 1700", socketAdapter: false, coolerType: "Air cooler", supportedSockets: ["LGA 1700"] },
+      lots: [{ id: "cooler-lot", lotCode: "C-1", available: qty("CPU_COOLER") }],
+    },
+    {
+      id: "storage",
+      category: "STORAGE",
+      manufacturer: "Marca de teste",
+      model: "SSD",
+      specs: { interface: "M.2 NVMe", type: "SSD", capacityGb: 512 },
+      lots: [{ id: "storage-lot", lotCode: "S-1", available: qty("STORAGE") }],
+    },
+    {
+      id: "psu",
+      category: "PSU",
+      manufacturer: "Marca de teste",
+      model: "Fonte",
+      specs: { wattageW: 550, efficiencyRating: "80 Plus Bronze", formFactor: "ATX", activePfc: true },
+      lots: [{ id: "psu-lot", lotCode: "P-1", available: qty("PSU") }],
+    },
+    {
+      id: "case",
+      category: "CASE",
+      manufacturer: "Marca de teste",
+      model: "Gabinete",
+      specs: { formFactorSupport: ["ATX"], psuFormFactors: ["ATX"] },
+      lots: [{ id: "case-lot", lotCode: null, available: qty("CASE") }],
+    },
+  ];
+}
+
+describe("processadores, memória e compatibilidade", () => {
   it("considera cooler genérico compatível com socket de CPU e placa-mãe", () => {
     const result = evaluateCompatibility([
       { id: "cpu", category: "CPU", manufacturer: "Intel", model: "CPU", specs: { socket: "LGA 1700" } },
@@ -48,66 +120,95 @@ describe("processadores e memória", () => {
     expect(result.checks[0]?.details).toContain("CPU até 3200 MHz");
   });
 
-  it("mantém o campo de gráficos integrados no cálculo da composição sem GPU discreta", () => {
-    const inventory: InventoryPool[] = [
+  it("respeita o menor limite de capacidade de RAM entre CPU e placa-mãe", () => {
+    const result = evaluateCompatibility([
       {
         id: "cpu",
         category: "CPU",
         manufacturer: "Intel",
-        model: "Processador com iGPU",
-        specs: { socket: "LGA1700", memoryTypes: ["DDR4"], integratedGraphics: true, tdpW: 65 },
-        lots: [{ id: "cpu-lot", lotCode: null, available: 1 }],
+        model: "Core",
+        specs: { socket: "LGA 1700", memoryTypes: ["DDR4"], maxMemoryCapacityGb: 32 },
       },
       {
         id: "board",
         category: "MOTHERBOARD",
-        manufacturer: "Marca de teste",
-        model: "Placa-mãe",
-        specs: { socket: "LGA1700", memoryType: "DDR4", memorySlots: 4, maxMemoryGb: 64, supportedMemoryFrequenciesMhz: [3200], eccSupport: false, storageInterfaces: ["NVMe"], pcieSlots: 1, formFactor: "ATX" },
-        lots: [{ id: "board-lot", lotCode: "B-1", available: 1 }],
+        manufacturer: "ASUS",
+        model: "Placa",
+        specs: { socket: "LGA 1700", memoryType: "DDR4", memorySlots: 4, maxMemoryGb: 64, supportedMemoryFrequenciesMhz: [3200] },
       },
-      {
-        id: "ram",
-        category: "RAM",
-        manufacturer: "Marca de teste",
-        model: "Memória RAM",
-        specs: { memoryType: "DDR4", capacityGb: 16, frequencyMhz: 3200, moduleCount: 2, ecc: false, registered: false },
-        lots: [{ id: "ram-lot", lotCode: "R-1", available: 1 }],
-      },
-      {
-        id: "cooler",
-        category: "CPU_COOLER",
-        manufacturer: "Marca de teste",
-        model: "Cooler compatível",
-        specs: { supportedSockets: ["LGA1700"], formFactor: "Air cooler", heightMm: 155, tdpRatingW: 100 },
-        lots: [{ id: "cooler-lot", lotCode: "C-1", available: 1 }],
-      },
-      {
-        id: "storage",
-        category: "STORAGE",
-        manufacturer: "Marca de teste",
-        model: "SSD",
-        specs: { interface: "NVMe" },
-        lots: [{ id: "storage-lot", lotCode: "S-1", available: 1 }],
-      },
-      {
-        id: "psu",
-        category: "PSU",
-        manufacturer: "Marca de teste",
-        model: "Fonte",
-        specs: { wattageW: 550, formFactor: "ATX" },
-        lots: [{ id: "psu-lot", lotCode: "P-1", available: 1 }],
-      },
-      {
-        id: "case",
-        category: "CASE",
-        manufacturer: "Marca de teste",
-        model: "Gabinete",
-        specs: { formFactorSupport: ["ATX"], psuFormFactors: ["ATX"] },
-        lots: [{ id: "case-lot", lotCode: null, available: 1 }],
-      },
-    ];
+      { id: "ram-1", category: "RAM", manufacturer: "Kingston", model: "32GB", specs: { memoryType: "DDR4", capacityGb: 32, frequencyMhz: 3200 } },
+      { id: "ram-2", category: "RAM", manufacturer: "Kingston", model: "32GB", specs: { memoryType: "DDR4", capacityGb: 32, frequencyMhz: 3200 } },
+    ]);
 
-    expect(calculateBuildCapacity(inventory).buildsNow).toBe(1);
+    expect(result.status).toBe("incompatible");
+    expect(result.checks.some((check) => check.reason.includes("O processador suporta até 32 GB de RAM."))).toBe(true);
+  });
+
+  it("valida hierarquia de formato entre placa-mãe e gabinete", () => {
+    const fits = evaluateCompatibility([
+      { id: "board", category: "MOTHERBOARD", manufacturer: "ASUS", model: "M-ATX", specs: { formFactor: "m-ATX" } },
+      { id: "case", category: "CASE", manufacturer: "Bluecase", model: "ATX", specs: { formFactorSupport: ["ATX"] } },
+    ]);
+    expect(fits.status).toBe("compatible");
+
+    const tooLarge = evaluateCompatibility([
+      { id: "board", category: "MOTHERBOARD", manufacturer: "ASUS", model: "ATX", specs: { formFactor: "ATX" } },
+      { id: "case", category: "CASE", manufacturer: "Bluecase", model: "ITX", specs: { formFactorSupport: ["Mini-ITX"] } },
+    ]);
+    expect(tooLarge.status).toBe("incompatible");
+  });
+
+  it("diferencia interfaces de armazenamento M.2 NVMe, M.2 SATA e SATA convencional", () => {
+    expect(storageInterfaceSupported("M.2 NVMe", ["NVMe"])).toBe(true);
+    expect(storageInterfaceSupported("SATA III", ["SATA"])).toBe(true);
+    expect(storageInterfaceSupported("M.2 SATA", ["SATA III"])).toBe(false);
+    expect(storageInterfaceSupported("M.2 NVMe", ["SATA III"])).toBe(false);
+  });
+
+  it("valida potência da fonte frente à GPU recomendada", () => {
+    const cpu = { id: "cpu", category: "CPU" as const, manufacturer: "AMD", model: "Ryzen", specs: { tdpW: 65 } };
+    const gpu = { id: "gpu", category: "GPU" as const, manufacturer: "MSI", model: "RTX", specs: { recommendedPsuW: 650 } };
+
+    const low = evaluateCompatibility([cpu, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "500W", specs: { wattageW: 500 } }]);
+    expect(low.status).toBe("incompatible");
+
+    const tight = evaluateCompatibility([cpu, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "700W", specs: { wattageW: 700 } }]);
+    expect(tight.status).toBe("warning");
+
+    const comfortable = evaluateCompatibility([cpu, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "850W", specs: { wattageW: 850 } }]);
+    expect(comfortable.status).toBe("compatible");
+  });
+});
+
+describe("cálculo de capacidade de montagem", () => {
+  it("mantém o campo de gráficos integrados no cálculo da composição sem GPU discreta", () => {
+    const result = calculateBuildCapacity(createCompatibleInventory());
+    expect(result.buildsNow).toBe(1);
+    expect(result.buildsWithPurchases).toBeNull();
+  });
+
+  it("identifica gargalo e conjuntos a uma peça de completar", () => {
+    const inventory = createCompatibleInventory({
+      CPU: 2,
+      MOTHERBOARD: 2,
+      RAM: 1,
+      CPU_COOLER: 2,
+      STORAGE: 2,
+      PSU: 2,
+      CASE: 2,
+    });
+
+    const result = calculateBuildCapacity(inventory);
+    expect(result.compatibleBuilds).toBe(1);
+    expect(result.onePartAwayBuilds).toBe(1);
+    expect(result.onePartAwayByCategory.RAM).toBe(1);
+    expect(result.bottleneck).toBe("RAM");
+  });
+
+  it("calcula cenário hipotético de compras apenas quando solicitado", () => {
+    const inventory = createCompatibleInventory({ RAM: 1 });
+    const withPurchases = calculateBuildCapacity(inventory, [], { includePurchaseScenario: true });
+    expect(withPurchases.buildsWithPurchases).not.toBeNull();
+    expect(withPurchases.buildsWithPurchases!).toBeGreaterThanOrEqual(withPurchases.buildsNow);
   });
 });

@@ -1,16 +1,23 @@
-import { requireAdminProfile } from "@/lib/auth/profile";
-import { createClient } from "@/lib/supabase/server";
-import { socketChoicesByManufacturer as defaultSocketChoices } from "@/lib/inventory/specs";
+import type { Metadata } from "next";
 import Link from "next/link";
+
+import { requireAdminProfile } from "@/lib/auth/profile";
+import { socketChoicesByManufacturer as defaultSocketChoices } from "@/lib/inventory/specs";
+import { createClient } from "@/lib/supabase/server";
 
 import { createComponent } from "../actions";
 import { ComponentForm } from "../component-form";
+
+export const metadata: Metadata = {
+  title: "Cadastrar componente",
+};
 
 type Props = { searchParams: Promise<{ error?: string; created?: string }> };
 
 const errors: Record<string, string> = {
   "invalid-input": "Confira os campos obrigatórios e os valores informados.",
-  "invalid-specs": "Revise as especificações técnicas, selecione um socket disponível e confira se os valores numéricos e as listas estão corretos.",
+  "invalid-specs":
+    "Revise as especificações técnicas, selecione um socket disponível e confira se os valores numéricos e as listas estão corretos.",
   "save-failed": "Não foi possível salvar o componente. Verifique o banco e tente novamente.",
 };
 
@@ -23,9 +30,13 @@ export default async function NewComponentPage({ searchParams }: Props) {
     .select("manufacturer, socket")
     .order("manufacturer")
     .order("sort_order");
+
   const socketChoices: { Intel: string[]; AMD: string[] } = { Intel: [], AMD: [] };
   for (const row of (socketRows ?? []) as Array<{ manufacturer: string; socket: string }>) {
-    if ((row.manufacturer === "Intel" || row.manufacturer === "AMD") && !socketChoices[row.manufacturer].includes(row.socket)) {
+    if (
+      (row.manufacturer === "Intel" || row.manufacturer === "AMD") &&
+      !socketChoices[row.manufacturer].includes(row.socket)
+    ) {
       socketChoices[row.manufacturer].push(row.socket);
     }
   }
@@ -35,25 +46,42 @@ export default async function NewComponentPage({ searchParams }: Props) {
   }
 
   return (
-    <div>
-      <p className="text-sm font-semibold tracking-[0.15em] text-[#5da52f] uppercase">Inventário</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#153b2a]">Cadastrar componente</h1>
-      <p className="mt-2 max-w-2xl leading-7 text-[#607266]">
-        Registre os dados conhecidos. A compatibilidade tratará informações ausentes como desconhecidas, sem presumir que a peça funciona.
-      </p>
-      {created === "1" ? (
-        <section className="mt-7 rounded-3xl border border-[#b9d7ad] bg-[#f1f8ed] p-6 shadow-sm sm:p-8">
-          <p role="status" className="text-lg font-semibold text-[#28613a]">
-            Componente cadastrado com sucesso, deseja cadastrar mais algum?
+    <div className="page-stack">
+      <section className="page-header">
+        <div>
+          <p className="eyebrow">INVENTÁRIO</p>
+          <h1 className="page-title">Cadastrar componente</h1>
+          <p className="page-description">
+            Registre os dados conhecidos. A compatibilidade tratará informações ausentes como
+            desconhecidas, sem presumir que a peça funciona.
           </p>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <Link href="/estoque/novo" className="inline-flex h-11 items-center rounded-xl bg-[#2f713b] px-5 font-semibold text-white hover:bg-[#255f31]">Cadastrar outro componente</Link>
-            <Link href="/estoque" className="inline-flex h-11 items-center rounded-xl border border-[#b9d7ad] bg-white px-5 font-semibold text-[#315b3c] hover:bg-[#f5f7f2]">Retornar ao estoque</Link>
+        </div>
+        <Link className="button button-secondary" href="/estoque">
+          Voltar ao estoque
+        </Link>
+      </section>
+
+      {created === "1" ? (
+        <section className="panel panel-padded border-[var(--accent)] bg-[var(--accent-bg)]">
+          <p role="status" className="text-base font-bold text-[var(--accent-text)]">
+            Componente cadastrado com sucesso. Deseja cadastrar mais algum?
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link className="button button-primary" href="/estoque/novo">
+              Cadastrar outro componente
+            </Link>
+            <Link className="button button-secondary" href="/estoque">
+              Retornar ao estoque
+            </Link>
           </div>
         </section>
       ) : (
         <>
-          {error ? <p role="alert" className="mt-5 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm text-[#8d3c32]">{errors[error] ?? "Não foi possível cadastrar o componente."}</p> : null}
+          {error ? (
+            <p role="alert" className="alert-banner alert-error">
+              {errors[error] ?? "Não foi possível cadastrar o componente."}
+            </p>
+          ) : null}
           <ComponentForm action={createComponent} socketChoicesByManufacturer={socketChoices} />
         </>
       )}

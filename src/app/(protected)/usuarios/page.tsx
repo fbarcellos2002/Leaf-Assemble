@@ -1,15 +1,27 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
+import { Icon } from "@/components/icon";
+import {
+  maximumPasswordLength,
+  minimumPasswordLength,
+  passwordPolicyMessage,
+  passwordPolicyPattern,
+} from "@/lib/auth/password-policy";
 import { requireActiveProfile } from "@/lib/auth/profile";
 import { createClient } from "@/lib/supabase/server";
 
 import { createUser } from "./actions";
 import { UserDirectory, type UserRecord } from "./user-directory";
 
+export const metadata: Metadata = {
+  title: "Usuários",
+};
+
 type Props = { searchParams: Promise<{ error?: string; notice?: string }> };
 
 const errorMessages: Record<string, string> = {
-  "invalid-input": "Confira os dados. A senha precisa ter no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial.",
+  "invalid-input": `Confira os dados. ${passwordPolicyMessage}`,
   "admin-key": "Configure SUPABASE_SECRET_KEY (ou SUPABASE_SERVICE_ROLE_KEY) no ambiente da aplicação.",
   "email-exists": "Já existe uma conta com esse e-mail.",
   "auth-rate-limit": "O Supabase limitou temporariamente os cadastros. Aguarde um pouco e tente novamente.",
@@ -23,7 +35,7 @@ const errorMessages: Record<string, string> = {
   "delete-not-found": "Essa conta já foi removida ou não existe mais.",
   "delete-migration": "A função de remoção ainda não está instalada no Supabase. Aplique a migration 20260927010000_admin_user_removal.sql.",
   "delete-failed": "Não foi possível remover a conta.",
-  "password-invalid": "As senhas devem ser iguais e conter no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial.",
+  "password-invalid": `As senhas devem ser iguais. ${passwordPolicyMessage}`,
   "password-update-failed": "Não foi possível alterar a senha. Tente novamente.",
   "directory-unavailable": "Não foi possível carregar a lista de usuários. A migration do diretório pode ainda não ter sido aplicada.",
 };
@@ -55,14 +67,15 @@ export default async function UsersPage({ searchParams }: Props) {
       lastLoginAt: profile.last_login_at,
     }));
   } else {
-    const [{ data: directory, error: directoryError }, { data: ownProfile, error: ownError }] = await Promise.all([
-      supabase.rpc("user_directory"),
-      supabase
-        .from("profiles")
-        .select("id, auth_user_id, email, name, role, is_active, is_protected, created_at, last_login_at")
-        .eq("auth_user_id", currentProfile.auth_user_id)
-        .maybeSingle(),
-    ]);
+    const [{ data: directory, error: directoryError }, { data: ownProfile, error: ownError }] =
+      await Promise.all([
+        supabase.rpc("user_directory"),
+        supabase
+          .from("profiles")
+          .select("id, auth_user_id, email, name, role, is_active, is_protected, created_at, last_login_at")
+          .eq("auth_user_id", currentProfile.auth_user_id)
+          .maybeSingle(),
+      ]);
 
     loadError = Boolean(directoryError || ownError || !ownProfile);
     const directoryProfiles = (directory ?? []) as Array<Pick<UserRecord, "id" | "name" | "role">>;
@@ -79,68 +92,111 @@ export default async function UsersPage({ searchParams }: Props) {
     }));
 
     if (ownProfile) {
-      users = users.map((user) => user.id === ownProfile.id ? {
-        ...user,
-        authUserId: ownProfile.auth_user_id,
-        email: ownProfile.email,
-        isActive: ownProfile.is_active,
-        isProtected: ownProfile.is_protected,
-        createdAt: ownProfile.created_at,
-        lastLoginAt: ownProfile.last_login_at,
-      } : user);
+      users = users.map((user) =>
+        user.id === ownProfile.id
+          ? {
+              ...user,
+              authUserId: ownProfile.auth_user_id,
+              email: ownProfile.email,
+              isActive: ownProfile.is_active,
+              isProtected: ownProfile.is_protected,
+              createdAt: ownProfile.created_at,
+              lastLoginAt: ownProfile.last_login_at,
+            }
+          : user,
+      );
     }
   }
 
   return (
-    <div>
-      <p className="text-sm font-semibold tracking-[0.15em] text-[#5da52f] uppercase">Administração</p>
-      <div className="mt-3 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="page-stack">
+      <section className="page-header">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-[#153b2a]">Usuários</h1>
-          <p className="mt-2 max-w-2xl leading-7 text-[#607266]">
-            {isAdmin ? "Consulte e gerencie as contas cadastradas." : "Consulte os usuários e gerencie os dados da sua própria conta."}
+          <p className="eyebrow">ADMINISTRAÇÃO</p>
+          <h1 className="page-title">Usuários</h1>
+          <p className="page-description">
+            {isAdmin
+              ? "Consulte e gerencie as contas cadastradas e suas permissões."
+              : "Consulte os usuários e gerencie os dados e a senha da sua conta."}
           </p>
         </div>
-        {isAdmin ? <Link className="w-fit text-sm font-semibold text-[#315b3c] underline-offset-4 hover:underline" href="/auditoria">Abrir auditoria</Link> : null}
-      </div>
+        {isAdmin ? (
+          <Link className="button button-secondary" href="/auditoria">
+            <Icon name="clipboard" size={16} />
+            Abrir auditoria
+          </Link>
+        ) : null}
+      </section>
 
-      {error ? <p role="alert" className="mt-5 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm leading-6 text-[#8d3c32]">{errorMessages[error] ?? "Ocorreu um erro ao processar a solicitação."}</p> : null}
-      {notice ? <p role="status" className="mt-5 rounded-xl bg-[#eef5e9] px-4 py-3 text-sm text-[#315b3c]">{notice === "created" ? "Conta cadastrada. Nenhum e-mail foi enviado." : notice === "deleted" ? "Conta removida e ação registrada na auditoria." : notice === "password-updated" ? "Sua senha foi alterada." : "Alterações salvas."}</p> : null}
-      {loadError ? <p role="alert" className="mt-5 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm text-[#8d3c32]">{errorMessages["directory-unavailable"]}</p> : null}
+      {error ? (
+        <p role="alert" className="alert-banner alert-error">
+          {errorMessages[error] ?? "Ocorreu um erro ao processar a solicitação."}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="alert-banner alert-success">
+          {notice === "created"
+            ? "Conta cadastrada. Nenhum e-mail foi enviado."
+            : notice === "deleted"
+              ? "Conta removida e ação registrada na auditoria."
+              : notice === "password-updated"
+                ? "Sua senha foi alterada."
+                : "Alterações salvas."}
+        </p>
+      ) : null}
+      {loadError ? (
+        <p role="alert" className="alert-banner alert-error">
+          {errorMessages["directory-unavailable"]}
+        </p>
+      ) : null}
 
       {isAdmin ? (
-        <details className="mt-8 rounded-2xl border border-[#dce6d8] bg-white p-5 sm:p-6">
-          <summary className="cursor-pointer font-semibold text-[#153b2a]">Cadastrar usuário</summary>
-          <p className="mt-3 text-sm leading-6 text-[#718276]">A senha inicial deve ter no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial.</p>
-          <form action={createUser} className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <label className="grid min-w-0 gap-2 text-sm font-medium text-[#294333]">
+        <details className="panel panel-padded">
+          <summary className="cursor-pointer text-sm font-bold text-[var(--ink-strong)]">
+            Cadastrar novo usuário
+          </summary>
+          <p className="mt-2.5 text-xs leading-5 text-[var(--muted)]">{passwordPolicyMessage}</p>
+          <form action={createUser} className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <label className="leaf-label">
               Nome
-              <input className="h-11 w-full min-w-0 rounded-xl border border-[#d9e2d8] px-3 font-normal" name="name" required minLength={2} maxLength={80} />
+              <input className="leaf-input" maxLength={80} minLength={2} name="name" required />
             </label>
-            <label className="grid min-w-0 gap-2 text-sm font-medium text-[#294333]">
+            <label className="leaf-label">
               E-mail para login
-              <input className="h-11 w-full min-w-0 rounded-xl border border-[#d9e2d8] px-3 font-normal" name="email" type="email" autoComplete="off" required />
+              <input autoComplete="off" className="leaf-input" name="email" required type="email" />
             </label>
-            <label className="grid min-w-0 gap-2 text-sm font-medium text-[#294333]">
+            <label className="leaf-label">
               Senha inicial
-              <input className="h-11 w-full min-w-0 rounded-xl border border-[#d9e2d8] px-3 font-normal" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} pattern="(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}" title="Use no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial." required />
+              <input
+                autoComplete="new-password"
+                className="leaf-input"
+                maxLength={maximumPasswordLength}
+                minLength={minimumPasswordLength}
+                name="password"
+                pattern={passwordPolicyPattern}
+                required
+                title={passwordPolicyMessage}
+                type="password"
+              />
             </label>
-            <label className="grid min-w-0 gap-2 text-sm font-medium text-[#294333]">
+            <label className="leaf-label">
               Perfil
-              <select className="h-11 w-full rounded-xl border border-[#d9e2d8] bg-white px-3 font-normal" name="role" defaultValue="VISITANTE">
+              <select className="leaf-select" defaultValue="VISITANTE" name="role">
                 <option value="VISITANTE">Visitante</option>
                 <option value="ADMIN">Administrador</option>
               </select>
             </label>
-            <button className="mt-auto h-11 rounded-xl bg-[#153b2a] px-4 font-semibold text-white transition hover:bg-[#205138]" type="submit">Cadastrar conta</button>
+            <button className="button button-primary mt-auto h-[42px]" type="submit">
+              Cadastrar conta
+            </button>
           </form>
         </details>
       ) : null}
 
       <UserDirectory
-        users={users}
         currentUserId={currentProfile.auth_user_id}
         isAdmin={isAdmin}
+        users={users}
       />
     </div>
   );

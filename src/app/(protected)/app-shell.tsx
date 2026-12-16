@@ -1,25 +1,37 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { signOut } from "@/app/login/actions";
+import { BrandLogo } from "@/components/brand-logo";
+import { Icon, type IconName } from "@/components/icon";
+import { appVersion } from "@/lib/app-version";
+
 import { DatabaseLatency } from "./database-latency";
 
 type Props = {
   authUserId: string;
   name: string;
-  role: string;
+  role: "ADMIN" | "VISITANTE";
   children: React.ReactNode;
 };
 
-const navigation = [
-  { href: "/dashboard", label: "Visão geral", icon: "◫" },
-  { href: "/estoque", label: "Estoque", icon: "▦" },
-  { href: "/builds", label: "Montar", icon: "▣" },
-  { href: "/usuarios", label: "Usuários", icon: "♙" },
+type NavItem = {
+  href: string;
+  label: string;
+  icon: IconName;
+};
+
+const workspaceNavigation: NavItem[] = [
+  { href: "/dashboard", label: "Visão geral", icon: "grid" },
+];
+
+const operationsNavigation: NavItem[] = [
+  { href: "/estoque", label: "Estoque", icon: "box" },
+  { href: "/builds", label: "Montar", icon: "wrench" },
+  { href: "/what-can-i-build", label: "Planejar builds", icon: "compass" },
 ];
 
 const preferencesChangedEvent = "leaf-preferences-change";
@@ -34,11 +46,44 @@ function subscribeToPreferences(callback: () => void) {
 }
 
 function getSidebarSnapshot() {
-  return window.localStorage.getItem("leaf-sidebar-collapsed") === "true";
+  try {
+    return window.localStorage.getItem("leaf-sidebar-collapsed") === "true";
+  } catch {
+    return false;
+  }
 }
 
 function getThemeSnapshot(): "light" | "dark" {
-  return window.localStorage.getItem("leaf-theme") === "dark" ? "dark" : "light";
+  try {
+    return window.localStorage.getItem("leaf-theme") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function resolveSectionTitle(pathname: string) {
+  if (pathname === "/dashboard") return "Visão geral";
+  if (pathname.startsWith("/estoque/novo")) return "Cadastrar peça";
+  if (pathname.startsWith("/estoque/")) return "Detalhes da peça";
+  if (pathname.startsWith("/estoque")) return "Estoque";
+  if (pathname.startsWith("/builds/new")) return "Nova montagem";
+  if (pathname.startsWith("/builds/")) return "Montagem";
+  if (pathname.startsWith("/builds")) return "Montar";
+  if (pathname.startsWith("/what-can-i-build")) return "Planejar builds";
+  if (pathname.startsWith("/usuarios")) return "Usuários";
+  if (pathname.startsWith("/auditoria")) return "Auditoria";
+  return "Leaf Assemble";
+}
+
+function getInitials(name: string) {
+  return (
+    name
+      .split(/[\s.@_-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toLocaleUpperCase("pt-BR"))
+      .join("") || "LA"
+  );
 }
 
 export function AppShell({ authUserId, name, role, children }: Props) {
@@ -52,81 +97,207 @@ export function AppShell({ authUserId, name, role, children }: Props) {
   }, [theme]);
 
   function toggleCollapsed() {
-    window.localStorage.setItem("leaf-sidebar-collapsed", String(!collapsed));
+    try {
+      window.localStorage.setItem("leaf-sidebar-collapsed", String(!collapsed));
+    } catch {
+      return;
+    }
     window.dispatchEvent(new Event(preferencesChangedEvent));
   }
 
   function toggleTheme() {
-    window.localStorage.setItem("leaf-theme", theme === "dark" ? "light" : "dark");
+    try {
+      window.localStorage.setItem("leaf-theme", theme === "dark" ? "light" : "dark");
+    } catch {
+      return;
+    }
     window.dispatchEvent(new Event(preferencesChangedEvent));
   }
 
-  const sidebarWidth = collapsed ? "lg:w-[76px]" : "lg:w-64";
+  function closeAccountMenu() {
+    document.querySelector<HTMLDetailsElement>(".account-menu")?.removeAttribute("open");
+  }
+
+  const adminNavigation: NavItem[] = [
+    { href: "/usuarios", label: "Usuários", icon: "people" },
+    ...(role === "ADMIN" ? [{ href: "/auditoria", label: "Auditoria", icon: "clipboard" as const }] : []),
+  ];
+
+  const renderNavLink = (item: NavItem) => {
+    const active =
+      pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+    return (
+      <Link
+        key={item.href}
+        aria-current={active ? "page" : undefined}
+        aria-label={collapsed ? item.label : undefined}
+        className={`nav-link ${active ? "is-active" : ""}`}
+        href={item.href}
+        onClick={() => setMobileOpen(false)}
+        title={collapsed ? item.label : undefined}
+      >
+        <Icon name={item.icon} size={18} />
+        <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
+      </Link>
+    );
+  };
+
+  const sectionTitle = resolveSectionTitle(pathname);
+  const roleLabel = role === "ADMIN" ? "Administrador" : "Visitante";
 
   return (
-    <div data-theme={theme} className="min-h-screen bg-[#f5f7f2] text-[#16271e] lg:flex">
-      {mobileOpen ? <button aria-label="Fechar menu" className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setMobileOpen(false)} type="button" /> : null}
-      <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 flex h-screen w-64 flex-col border-r border-[#31583f] bg-[#153b2a] text-[#e8f0e8] transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${sidebarWidth} ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className={`flex h-16 shrink-0 items-center border-b border-[#31583f] px-4 ${collapsed ? "lg:justify-center lg:px-2" : "justify-between"}`}>
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-3" aria-label="Leaf Assemble — Visão geral" onClick={() => setMobileOpen(false)}>
-            <span className="size-10 shrink-0 overflow-hidden rounded-xl bg-[#315b3c]">
-              <Image src="/brand/leaf-assemble-icon.jpg" alt="" width={40} height={40} className="size-full object-cover" />
-            </span>
-            <span className={`${collapsed ? "lg:hidden" : ""} truncate font-semibold tracking-tight text-[#f0f7ed]`}>Leaf Assemble</span>
-          </Link>
-          <button aria-label="Fechar menu" className="rounded-lg p-2 text-[#d4e5d0] hover:bg-[#214a33] lg:hidden" onClick={() => setMobileOpen(false)} type="button">✕</button>
-          <button aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} className="hidden rounded-lg p-2 text-[#d4e5d0] hover:bg-[#214a33] lg:block" onClick={toggleCollapsed} type="button">{collapsed ? "»" : "«"}</button>
+    <div
+      data-theme={theme}
+      className={`workspace ${collapsed ? "is-sidebar-collapsed" : ""}`}
+    >
+      <a className="skip-link" href="#main-content">
+        Pular para o conteúdo principal
+      </a>
+
+      <button
+        aria-label="Fechar menu"
+        className={`sidebar-backdrop ${mobileOpen ? "is-visible" : ""}`}
+        onClick={() => setMobileOpen(false)}
+        tabIndex={mobileOpen ? 0 : -1}
+        type="button"
+      />
+
+      <aside className={`sidebar ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "is-open" : ""}`}>
+        <div className="sidebar-top">
+          <BrandLogo
+            className={collapsed ? "lg:hidden" : ""}
+            href="/dashboard"
+            onClick={() => setMobileOpen(false)}
+          />
+          {collapsed ? (
+            <BrandLogo
+              className="hidden lg:inline-flex"
+              compact
+              href="/dashboard"
+              onClick={() => setMobileOpen(false)}
+            />
+          ) : null}
+          <span className={`sidebar-version-badge ${collapsed ? "lg:hidden" : ""}`}>PC</span>
+          <button
+            aria-label="Fechar menu"
+            className="icon-button lg:hidden"
+            onClick={() => setMobileOpen(false)}
+            type="button"
+          >
+            <Icon name="close" size={18} />
+          </button>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 space-y-1 overflow-y-auto px-3 py-5">
-          {[
-            ...navigation,
-            ...(role === "ADMIN" ? [{ href: "/auditoria", label: "Auditoria", icon: "≡" }] : []),
-          ].map((item) => {
-            const active = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                aria-label={collapsed ? item.label : undefined}
-                title={collapsed ? item.label : undefined}
-                onClick={() => setMobileOpen(false)}
-                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition ${active ? "bg-[#315b3c] text-[#f0f7ed]" : "text-[#d4e5d0] hover:bg-[#214a33] hover:text-white"} ${collapsed ? "lg:justify-center lg:px-0" : ""}`}
-              >
-                <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center text-lg">{item.icon}</span>
-                <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
-              </Link>
-            );
-          })}
+        <section
+          aria-label="Ambiente de trabalho Leaf Assemble"
+          className={`organization-card ${collapsed ? "lg:hidden" : ""}`}
+        >
+          <span className="organization-symbol">L</span>
+          <span className="organization-copy">
+            <strong>Leaf Consultoria</strong>
+            <small>Inventário e Montagem</small>
+          </span>
+        </section>
+        {collapsed ? <div className="hidden h-3 shrink-0 lg:block" /> : null}
+
+        <nav aria-label="Navegação principal" className="sidebar-nav">
+          <p className={`nav-caption ${collapsed ? "lg:hidden" : ""}`}>ESPAÇO DE TRABALHO</p>
+          {workspaceNavigation.map(renderNavLink)}
+
+          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>OPERAÇÃO</p>
+          {operationsNavigation.map(renderNavLink)}
+
+          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>ADMINISTRAÇÃO</p>
+          {adminNavigation.map(renderNavLink)}
         </nav>
 
-        <div className={`space-y-3 border-t border-[#31583f] p-3 ${collapsed ? "lg:px-2" : ""}`}>
-          <div className={collapsed ? "lg:flex lg:justify-center" : ""}>
-            <DatabaseLatency authUserId={authUserId} compact={collapsed} />
-          </div>
-          <button aria-label={collapsed ? (theme === "dark" ? "Usar tema claro" : "Usar tema escuro") : undefined} title={collapsed ? (theme === "dark" ? "Tema claro" : "Tema escuro") : undefined} className={`app-sidebar-control flex h-10 w-full items-center gap-2 rounded-lg border border-[#52715b] px-3 text-sm font-medium text-[#e0ebe0] hover:bg-[#214a33] ${collapsed ? "lg:justify-center lg:px-0" : ""}`} onClick={toggleTheme} type="button">
-            <span aria-hidden="true">{theme === "dark" ? "☼" : "☾"}</span>
-            <span className={collapsed ? "lg:hidden" : ""}>{theme === "dark" ? "Tema claro" : "Tema escuro"}</span>
+        <div className="sidebar-bottom">
+          <DatabaseLatency authUserId={authUserId} compact={collapsed} />
+          <button
+            aria-label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
+            className="sidebar-utility-btn"
+            onClick={toggleTheme}
+            title={collapsed ? (theme === "dark" ? "Tema claro" : "Tema escuro") : undefined}
+            type="button"
+          >
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
+            <span className={collapsed ? "lg:hidden" : ""}>
+              {theme === "dark" ? "Tema claro" : "Tema escuro"}
+            </span>
           </button>
-          <div className={`flex items-center gap-3 ${collapsed ? "lg:justify-center" : ""}`}>
-            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#315b3c] text-sm font-semibold text-[#f0f7ed]">{name.slice(0, 1).toUpperCase()}</span>
-            <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
-              <p className="truncate text-sm font-semibold text-[#e8f0e8]">{name}</p>
-              <p className="text-xs text-[#b8cbb8]">{role === "ADMIN" ? "Administrador" : "Usuário"}</p>
-            </div>
-            <form action={signOut} className={collapsed ? "lg:hidden" : ""}>
-              <button className="rounded-lg px-2 py-2 text-xs font-semibold text-[#ffc4b8] hover:bg-[#512f2a]" type="submit">Sair</button>
-            </form>
+          <div className={`sidebar-footer ${collapsed ? "lg:hidden" : ""}`}>
+            <span>Leaf Assemble</span>
+            <span>v{appVersion}</span>
           </div>
+          {collapsed ? (
+            <div className="hidden text-center text-[10px] text-[var(--muted)] tabular-nums lg:block">
+              v{appVersion}
+            </div>
+          ) : null}
         </div>
       </aside>
 
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <div className="app-mobile-toolbar flex h-14 shrink-0 items-center border-b border-[#31583f] bg-[#153b2a] px-4 lg:hidden">
-          <button aria-label="Abrir menu" className="rounded-lg border border-[#52715b] px-3 py-2 text-sm font-semibold text-[#e8f0e8] hover:bg-[#214a33]" onClick={() => setMobileOpen(true)} type="button">☰ Menu</button>
-        </div>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8 sm:py-10">{children}</main>
+      <div className="workspace-main">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              aria-label="Abrir menu"
+              className="icon-button mobile-menu-button"
+              onClick={() => setMobileOpen(true)}
+              type="button"
+            >
+              <Icon name="menu" size={20} />
+            </button>
+            <button
+              aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+              className="icon-button desktop-collapse-button"
+              onClick={toggleCollapsed}
+              title={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+              type="button"
+            >
+              <Icon name="sidebar" size={18} />
+            </button>
+            <div className="breadcrumbs">
+              <span>Leaf Assemble</span>
+              <span className="breadcrumb-divider">/</span>
+              <strong>{sectionTitle}</strong>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <Link aria-label="Pesquisar no estoque" className="icon-button" href="/estoque" title="Consultar estoque">
+              <Icon name="search" size={18} />
+            </Link>
+            <details className="account-menu">
+              <summary aria-label={`Menu da conta de ${name}`} className="avatar">
+                {getInitials(name)}
+              </summary>
+              <div className="account-popover">
+                <div className="account-popover-user">
+                  <strong>{name}</strong>
+                  <small>{roleLabel}</small>
+                </div>
+                <Link href="/usuarios" onClick={closeAccountMenu}>
+                  <Icon name="lock" size={15} /> Minha conta e senha
+                </Link>
+                {role === "ADMIN" ? (
+                  <Link href="/auditoria" onClick={closeAccountMenu}>
+                    <Icon name="clipboard" size={15} /> Trilha de auditoria
+                  </Link>
+                ) : null}
+                <form action={signOut}>
+                  <button type="submit">
+                    <Icon name="logout" size={15} /> Sair
+                  </button>
+                </form>
+              </div>
+            </details>
+          </div>
+        </header>
+
+        <main className="main-content" id="main-content">
+          {children}
+        </main>
       </div>
     </div>
   );

@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
+import { BrandLogo } from "@/components/brand-logo";
+
 import { requestPasswordReset } from "./actions";
+
+export const metadata: Metadata = {
+  title: "Recuperar senha",
+};
 
 type Props = { searchParams: Promise<{ error?: string; status?: string }> };
 
@@ -8,25 +15,27 @@ export default async function ForgotPasswordPage({ searchParams }: Props) {
   const { error, status } = await searchParams;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f5f7f2] px-5 py-12">
-      <section className="w-full max-w-md rounded-3xl border border-[#dce6d8] bg-white p-7 shadow-sm sm:p-9">
-        <p className="text-sm font-semibold tracking-[0.15em] text-[#5da52f] uppercase">
-          Leaf Assemble
-        </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#153b2a]">
-          Recuperar senha
-        </h1>
-        <p className="mt-2 leading-7 text-[#647568]">
-          Informe o e-mail da sua conta. Por segurança, não confirmamos se o endereço está cadastrado; confira também a pasta de spam.
-        </p>
+    <main className="login-page">
+      <section aria-labelledby="forgot-title" className="login-card">
+        <BrandLogo className="login-brand" href="/login" />
+        <div>
+          <p className="eyebrow">RECUPERAÇÃO DE ACESSO</p>
+          <h1 id="forgot-title" className="page-title">
+            Recuperar senha
+          </h1>
+          <p className="page-description">
+            Informe o e-mail da sua conta. Por segurança, não confirmamos se o endereço está
+            cadastrado; confira também a pasta de spam.
+          </p>
+        </div>
 
         {status === "sent" ? (
-          <p role="status" className="mt-6 rounded-xl bg-[#eef5e9] px-4 py-3 text-sm leading-6 text-[#315b3c]">
+          <p role="status" className="alert-banner alert-success mt-5">
             Se houver uma conta ativa com esse e-mail, você receberá as instruções em instantes.
           </p>
         ) : null}
         {error ? (
-          <p role="alert" className="mt-6 rounded-xl bg-[#fff5f3] px-4 py-3 text-sm text-[#8d3c32]">
+          <p role="alert" className="alert-banner alert-error mt-5">
             {error === "send-failed"
               ? "Não foi possível enviar o e-mail agora. Confira a configuração de e-mail do Supabase e tente novamente."
               : error === "setup"
@@ -35,23 +44,26 @@ export default async function ForgotPasswordPage({ searchParams }: Props) {
           </p>
         ) : null}
 
-        <form action={requestPasswordReset} className="mt-7 space-y-5">
-          <label className="block space-y-2 text-sm font-medium text-[#294333]">
+        <form action={requestPasswordReset} className="mt-6 flex flex-col gap-4">
+          <label className="leaf-label">
             E-mail
             <input
               autoComplete="email"
-              className="h-12 w-full rounded-xl border border-[#d9e2d8] px-4 text-base outline-none focus:border-[#5da52f] focus:ring-4 focus:ring-[#5da52f]/10"
+              className="leaf-input"
+              maxLength={254}
               name="email"
+              placeholder="nome@empresa.com.br"
               required
               type="email"
             />
           </label>
-          <button className="h-12 w-full rounded-xl bg-[#153b2a] font-semibold text-white hover:bg-[#205138]" type="submit">
+          <button className="button button-primary h-[42px] w-full" type="submit">
             Enviar instruções
           </button>
         </form>
-        <p className="mt-6 text-center text-sm">
-          <Link className="font-medium text-[#315b3c] hover:underline" href="/login">
+
+        <p className="mt-5 text-center text-xs">
+          <Link className="font-semibold text-[var(--green-800)] hover:underline" href="/login">
             Voltar ao login
           </Link>
         </p>

@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from "react";
 
+import { Icon } from "@/components/icon";
+import {
+  maximumPasswordLength,
+  minimumPasswordLength,
+  passwordPolicyMessage,
+  passwordPolicyPattern,
+} from "@/lib/auth/password-policy";
+
 import { deleteUser, updateOwnPassword, updateUser } from "./actions";
 import { RemoveUserButton } from "./remove-user-button";
 
@@ -40,8 +48,10 @@ function roleLabel(role: UserRecord["role"]) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs font-semibold tracking-wide text-[#718276] uppercase">{label}</dt>
-      <dd className="mt-1 break-words text-sm text-[#243b2c]">{value}</dd>
+      <dt className="text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
+        {label}
+      </dt>
+      <dd className="mt-1 break-words text-sm text-[var(--ink-strong)]">{value}</dd>
     </div>
   );
 }
@@ -69,29 +79,65 @@ export function UserDirectory({ users, currentUserId, isAdmin }: Props) {
   }, [isModalOpen]);
 
   return (
-    <section className="mt-8 overflow-hidden rounded-2xl border border-[#dce6d8] bg-white">
-      <div className="border-b border-[#e7ede4] px-5 py-4 sm:px-6">
-        <h2 className="text-lg font-semibold text-[#153b2a]">Contas cadastradas</h2>
+    <section className="panel overflow-hidden">
+      <div className="panel-heading border-b border-[var(--line-soft)] px-5 py-4">
+        <div>
+          <p className="panel-kicker">CONTAS</p>
+          <h2>Contas cadastradas</h2>
+        </div>
+        <span className="status-pill status-neutral">{users.length} usuário(s)</span>
       </div>
-      <ul className="divide-y divide-[#edf1ea]">
+
+      <ul className="divide-y divide-[var(--line-soft)]">
         {users.map((user) => {
           const isSelf = user.authUserId === currentUserId;
           const canView = isAdmin || isSelf;
 
           return (
-            <li key={user.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <li
+              key={user.id}
+              className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+            >
               <div className="min-w-0">
-                <p className="break-words font-semibold text-[#203b2b]">{user.name}{isSelf ? <span className="ml-2 text-xs font-medium text-[#718276]">Você</span> : null}</p>
-                <p className="mt-1 text-sm text-[#607266]">{roleLabel(user.role)}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="break-words text-sm font-semibold text-[var(--ink-strong)]">
+                    {user.name}
+                  </p>
+                  {isSelf ? <span className="status-pill status-info">Você</span> : null}
+                  {user.isActive === false ? (
+                    <span className="status-pill status-danger">Inativo</span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {roleLabel(user.role)}
+                  {user.email ? ` · ${user.email}` : ""}
+                </p>
               </div>
+
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {canView ? (
-                  <button className="h-9 rounded-lg border border-[#cdddc7] px-3 text-sm font-semibold text-[#315b3c] transition hover:bg-[#f5f7f2]" type="button" onClick={() => { setEditing(null); setViewing(user); }}>
+                  <button
+                    className="button button-secondary min-h-9 px-3 text-xs"
+                    onClick={() => {
+                      setEditing(null);
+                      setViewing(user);
+                    }}
+                    type="button"
+                  >
                     Visualizar
                   </button>
-                ) : <span className="px-2 text-xs text-[#718276]">Dados privados</span>}
+                ) : (
+                  <span className="px-2 text-xs text-[var(--muted)]">Dados privados</span>
+                )}
                 {isAdmin ? (
-                  <button className="h-9 rounded-lg bg-[#153b2a] px-3 text-sm font-semibold text-white transition hover:bg-[#205138]" type="button" onClick={() => { setViewing(null); setEditing(user); }}>
+                  <button
+                    className="button button-primary min-h-9 px-3 text-xs"
+                    onClick={() => {
+                      setViewing(null);
+                      setEditing(user);
+                    }}
+                    type="button"
+                  >
                     Editar
                   </button>
                 ) : null}
@@ -99,43 +145,104 @@ export function UserDirectory({ users, currentUserId, isAdmin }: Props) {
             </li>
           );
         })}
-        {users.length === 0 ? <li className="px-5 py-8 text-sm text-[#718276] sm:px-6">Nenhuma conta cadastrada.</li> : null}
+        {users.length === 0 ? (
+          <li className="px-5 py-8 text-sm text-[var(--muted)]">Nenhuma conta cadastrada.</li>
+        ) : null}
       </ul>
 
       {viewing ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/45 p-0 sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setViewing(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="user-details-title" className="my-auto max-h-[min(90vh,50rem)] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-7">
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setViewing(null);
+          }}
+        >
+          <section
+            aria-labelledby="user-details-title"
+            aria-modal="true"
+            className="create-modal"
+            role="dialog"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold tracking-wide text-[#5da52f] uppercase">Dados da conta</p>
-                <h2 id="user-details-title" className="mt-1 break-words text-xl font-semibold text-[#153b2a]">{viewing.name}</h2>
+                <p className="eyebrow">DADOS DA CONTA</p>
+                <h2
+                  className="break-words text-xl font-bold text-[var(--ink-strong)]"
+                  id="user-details-title"
+                >
+                  {viewing.name}
+                </h2>
               </div>
-              <button className="size-9 shrink-0 rounded-lg border border-[#d9e2d8] text-xl leading-none text-[#53675a] hover:bg-[#f5f7f2]" type="button" aria-label="Fechar" onClick={() => setViewing(null)}>×</button>
+              <button
+                aria-label="Fechar"
+                className="icon-button"
+                onClick={() => setViewing(null)}
+                type="button"
+              >
+                <Icon name="close" size={18} />
+              </button>
             </div>
-            <dl className="mt-6 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+
+            <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2">
               <Field label="Perfil" value={roleLabel(viewing.role)} />
               {viewing.email ? <Field label="E-mail de login" value={viewing.email} /> : null}
-              {viewing.isActive !== null ? <Field label="Acesso" value={viewing.isActive ? "Ativo" : "Inativo"} /> : null}
-              {viewing.isProtected ? <Field label="Proteção" value="Administrador protegido" /> : null}
-              {viewing.createdAt ? <Field label="Cadastrado em" value={dateFormatter.format(new Date(viewing.createdAt))} /> : null}
-              {viewing.authUserId ? <Field label="Último acesso" value={formatDate(viewing.lastLoginAt)} /> : null}
+              {viewing.isActive !== null ? (
+                <Field label="Acesso" value={viewing.isActive ? "Ativo" : "Inativo"} />
+              ) : null}
+              {viewing.isProtected ? (
+                <Field label="Proteção" value="Administrador protegido" />
+              ) : null}
+              {viewing.createdAt ? (
+                <Field
+                  label="Cadastrado em"
+                  value={dateFormatter.format(new Date(viewing.createdAt))}
+                />
+              ) : null}
+              {viewing.authUserId ? (
+                <Field label="Último acesso" value={formatDate(viewing.lastLoginAt)} />
+              ) : null}
             </dl>
 
             {viewing.authUserId === currentUserId ? (
-              <form action={updateOwnPassword} className="mt-7 border-t border-[#e7ede4] pt-6">
-                <h3 className="font-semibold text-[#153b2a]">Alterar minha senha</h3>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
+              <form
+                action={updateOwnPassword}
+                className="mt-6 border-t border-[var(--line-soft)] pt-5"
+              >
+                <h3 className="text-sm font-bold text-[var(--ink-strong)]">Alterar minha senha</h3>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <label className="leaf-label">
                     Nova senha
-                    <input className="h-10 min-w-0 rounded-lg border border-[#d9e2d8] px-3 font-normal" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} pattern="(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}" title="Use no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial." required />
+                    <input
+                      autoComplete="new-password"
+                      className="leaf-input"
+                      maxLength={maximumPasswordLength}
+                      minLength={minimumPasswordLength}
+                      name="password"
+                      pattern={passwordPolicyPattern}
+                      required
+                      title={passwordPolicyMessage}
+                      type="password"
+                    />
                   </label>
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
+                  <label className="leaf-label">
                     Confirmar senha
-                    <input className="h-10 min-w-0 rounded-lg border border-[#d9e2d8] px-3 font-normal" name="confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+                    <input
+                      autoComplete="new-password"
+                      className="leaf-input"
+                      maxLength={maximumPasswordLength}
+                      minLength={minimumPasswordLength}
+                      name="confirmation"
+                      required
+                      type="password"
+                    />
                   </label>
                 </div>
-                <p className="mt-2 text-xs leading-5 text-[#718276]">Mínimo de 8 caracteres, com uma letra maiúscula, um número e um caractere especial.</p>
-                <button className="mt-4 h-10 rounded-lg bg-[#153b2a] px-4 text-sm font-semibold text-white transition hover:bg-[#205138]" type="submit">Salvar nova senha</button>
+                <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
+                  {passwordPolicyMessage}
+                </p>
+                <button className="button button-primary mt-4" type="submit">
+                  Salvar nova senha
+                </button>
               </form>
             ) : null}
           </section>
@@ -143,57 +250,103 @@ export function UserDirectory({ users, currentUserId, isAdmin }: Props) {
       ) : null}
 
       {editing ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/45 p-0 sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="edit-user-title" className="my-auto max-h-[min(90vh,50rem)] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-7">
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setEditing(null);
+          }}
+        >
+          <section
+            aria-labelledby="edit-user-title"
+            aria-modal="true"
+            className="create-modal"
+            role="dialog"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold tracking-wide text-[#5da52f] uppercase">Gerenciar conta</p>
-                <h2 id="edit-user-title" className="mt-1 break-words text-xl font-semibold text-[#153b2a]">{editing.name}</h2>
+                <p className="eyebrow">GERENCIAR CONTA</p>
+                <h2
+                  className="break-words text-xl font-bold text-[var(--ink-strong)]"
+                  id="edit-user-title"
+                >
+                  {editing.name}
+                </h2>
               </div>
-              <button className="size-9 shrink-0 rounded-lg border border-[#d9e2d8] text-xl leading-none text-[#53675a] hover:bg-[#f5f7f2]" type="button" aria-label="Fechar" onClick={() => setEditing(null)}>×</button>
+              <button
+                aria-label="Fechar"
+                className="icon-button"
+                onClick={() => setEditing(null)}
+                type="button"
+              >
+                <Icon name="close" size={18} />
+              </button>
             </div>
-            <form action={updateUser} className="mt-6 grid gap-4 sm:grid-cols-2">
-              <input type="hidden" name="authUserId" value={editing.authUserId ?? ""} />
-              <label className="grid gap-2 text-sm font-medium text-[#294333]">
+
+            <form action={updateUser} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <input name="authUserId" type="hidden" value={editing.authUserId ?? ""} />
+              <label className="leaf-label">
                 Nome
-                <input className="h-10 min-w-0 rounded-lg border border-[#d9e2d8] px-3 font-normal" name="name" defaultValue={editing.name} required minLength={2} maxLength={80} />
+                <input
+                  className="leaf-input"
+                  defaultValue={editing.name}
+                  maxLength={80}
+                  minLength={2}
+                  name="name"
+                  required
+                />
               </label>
-              <div className="grid gap-2 text-sm font-medium text-[#294333]">
-                E-mail de login
-                <p className="flex min-h-10 min-w-0 items-center break-all rounded-lg bg-[#f5f7f2] px-3 font-normal text-[#53675a]">{editing.email}</p>
+              <div className="leaf-label">
+                <span>E-mail de login</span>
+                <p className="flex min-h-[42px] items-center break-all rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] px-3 text-xs font-normal text-[var(--ink-soft)]">
+                  {editing.email}
+                </p>
               </div>
               {editing.isProtected ? (
                 <>
-                  <input type="hidden" name="role" value={editing.role} />
-                  <input type="hidden" name="isActive" value={String(editing.isActive)} />
-                  <p className="self-end pb-2 text-sm font-medium text-[#315b3c]">Administrador protegido</p>
+                  <input name="role" type="hidden" value={editing.role} />
+                  <input name="isActive" type="hidden" value={String(editing.isActive)} />
+                  <p className="self-end pb-2 text-xs font-semibold text-[var(--green-800)] sm:col-span-2">
+                    Administrador protegido (não pode ter papel alterado nem ser desativado).
+                  </p>
                 </>
               ) : (
                 <>
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
+                  <label className="leaf-label">
                     Perfil
-                    <select className="h-10 rounded-lg border border-[#d9e2d8] bg-white px-3 font-normal" name="role" defaultValue={editing.role}>
+                    <select className="leaf-select" defaultValue={editing.role} name="role">
                       <option value="VISITANTE">Visitante</option>
                       <option value="ADMIN">Administrador</option>
                     </select>
                   </label>
-                  <label className="grid gap-2 text-sm font-medium text-[#294333]">
+                  <label className="leaf-label">
                     Acesso
-                    <select className="h-10 rounded-lg border border-[#d9e2d8] bg-white px-3 font-normal" name="isActive" defaultValue={String(editing.isActive)}>
+                    <select
+                      className="leaf-select"
+                      defaultValue={String(editing.isActive)}
+                      name="isActive"
+                    >
                       <option value="true">Ativo</option>
                       <option value="false">Inativo</option>
                     </select>
                   </label>
                 </>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e7ede4] pt-4 sm:col-span-2">
-                <p className="text-xs text-[#718276]">Último acesso: {formatDate(editing.lastLoginAt)}</p>
-                <button className="h-10 rounded-lg bg-[#153b2a] px-4 text-sm font-semibold text-white transition hover:bg-[#205138]" type="submit">Salvar alterações</button>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line-soft)] pt-4 sm:col-span-2">
+                <p className="text-xs text-[var(--muted)]">
+                  Último acesso: {formatDate(editing.lastLoginAt)}
+                </p>
+                <button className="button button-primary" type="submit">
+                  Salvar alterações
+                </button>
               </div>
             </form>
+
             {!editing.isProtected ? (
-              <form action={deleteUser} className="mt-3 flex justify-end">
-                <input type="hidden" name="authUserId" value={editing.authUserId ?? ""} />
+              <form
+                action={deleteUser}
+                className="mt-4 flex justify-end border-t border-[var(--line-soft)] pt-4"
+              >
+                <input name="authUserId" type="hidden" value={editing.authUserId ?? ""} />
                 <RemoveUserButton name={editing.name} />
               </form>
             ) : null}

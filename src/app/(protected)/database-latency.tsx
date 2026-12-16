@@ -46,28 +46,33 @@ export function DatabaseLatency({ authUserId, compact = false }: Props) {
     };
   }, [measureLatency]);
 
-  const label = ping.status === "checking"
-    ? "Banco: medindo…"
-    : ping.status === "ok"
-      ? `Banco: ${ping.latencyMs} ms`
-      : "Banco indisponível";
-  const color = ping.status === "ok"
-    ? "text-[#a5d47f]"
-    : ping.status === "error"
-      ? "text-[#ffc4b8]"
-      : "text-[#d4e5d0]";
+  const label =
+    ping.status === "checking"
+      ? "Banco: medindo…"
+      : ping.status === "ok"
+        ? `Banco: ${ping.latencyMs} ms`
+        : "Banco indisponível";
+
+  const dotColor =
+    ping.status === "ok"
+      ? "bg-[#4a9872]"
+      : ping.status === "error"
+        ? "bg-[#cf6958]"
+        : "bg-[#d9ae5b]";
 
   return (
     <button
       aria-label={`${label}. Clique para medir novamente.`}
-      className={`app-sidebar-latency inline-flex h-9 items-center gap-2 rounded-lg border border-[#52715b] bg-transparent px-2.5 text-xs font-medium transition hover:bg-[#214a33] disabled:cursor-wait disabled:opacity-70 sm:px-3 ${color} ${compact ? "lg:size-10 lg:justify-center lg:px-0" : ""}`}
+      className="sidebar-utility-btn disabled:cursor-wait disabled:opacity-70"
       disabled={ping.status === "checking"}
       onClick={() => void measureLatency()}
       title="Tempo de ida e volta de uma consulta autenticada ao Supabase, medido no navegador. Atualiza a cada 30 segundos."
       type="button"
     >
-      <span aria-hidden="true" className="text-sm">{ping.status === "ok" ? "●" : ping.status === "error" ? "!" : "↻"}</span>
-      <span className={compact ? "lg:hidden" : ""} aria-live="polite">{label}</span>
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotColor}`} />
+      <span aria-live="polite" className={`tabular-nums ${compact ? "lg:hidden" : ""}`}>
+        {label}
+      </span>
     </button>
   );
 }

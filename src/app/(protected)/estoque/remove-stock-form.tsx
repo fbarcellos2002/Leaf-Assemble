@@ -10,7 +10,13 @@ type Props = {
   availableQuantity: number;
 };
 
-export function RemoveStockForm({ action, componentId, lotId, lotLabel, availableQuantity }: Props) {
+export function RemoveStockForm({
+  action,
+  componentId,
+  lotId,
+  lotLabel,
+  availableQuantity,
+}: Props) {
   function confirmFullRemoval(event: FormEvent<HTMLFormElement>) {
     const quantity = Number(new FormData(event.currentTarget).get("quantity"));
     if (quantity !== availableQuantity) return;
@@ -23,10 +29,20 @@ export function RemoveStockForm({ action, componentId, lotId, lotLabel, availabl
 
   return (
     <form action={action} className="flex items-center gap-2" onSubmit={confirmFullRemoval}>
-      <input type="hidden" name="componentId" value={componentId} />
-      <input type="hidden" name="lotId" value={lotId} />
-      <input className="h-9 w-20 rounded-lg border border-[#d9e2d8] px-2 text-sm" type="number" name="quantity" min="1" max={availableQuantity} required aria-label={`Quantidade a remover de ${lotLabel}`} />
-      <button className="h-9 rounded-lg border border-[#d9d0cc] px-3 text-sm font-semibold text-[#8d493f] hover:bg-[#fff5f3]" type="submit">Remover</button>
+      <input name="componentId" type="hidden" value={componentId} />
+      <input name="lotId" type="hidden" value={lotId} />
+      <input
+        aria-label={`Quantidade a remover de ${lotLabel}`}
+        className="leaf-input h-9 w-20 px-2"
+        max={availableQuantity}
+        min="1"
+        name="quantity"
+        required
+        type="number"
+      />
+      <button className="button button-danger-subtle min-h-9 px-3 text-xs" type="submit">
+        Remover
+      </button>
     </form>
   );
 }

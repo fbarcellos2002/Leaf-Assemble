@@ -11,31 +11,54 @@ export function WorkstationForm({ buildId, initialName = "", initialNotes = "" }
   const [hasObservations, setHasObservations] = useState(Boolean(initialNotes));
 
   return (
-    <form action={isEditing ? updateBuild : createBuild} className={isEditing ? "space-y-5" : "mt-7 space-y-5 rounded-3xl border border-[#dce6d8] bg-white p-6 shadow-sm sm:p-8"}>
-      {buildId ? <input type="hidden" name="buildId" value={buildId} /> : null}
-      <div className="flex flex-col gap-2 text-sm font-medium text-[#294333] sm:flex-row sm:items-center sm:gap-4">
-        <label htmlFor="workstation-name" className="shrink-0">Nomeie sua workstation:</label>
-        <input id="workstation-name" className="h-12 min-w-0 flex-1 rounded-xl border border-[#d9e2d8] px-3 font-normal" name="name" maxLength={100} required placeholder="Ex.: PC pronto Intel" defaultValue={initialName} />
-      </div>
+    <form
+      action={isEditing ? updateBuild : createBuild}
+      className={isEditing ? "space-y-4" : "panel panel-padded space-y-5"}
+    >
+      {buildId ? <input name="buildId" type="hidden" value={buildId} /> : null}
+      <label className="leaf-label" htmlFor="workstation-name">
+        Nome da workstation
+        <input
+          className="leaf-input"
+          defaultValue={initialName}
+          id="workstation-name"
+          maxLength={100}
+          name="name"
+          placeholder="Ex.: Workstation Engenharia 01"
+          required
+        />
+      </label>
+
       <div className="space-y-3">
-        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-[#294333]">
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--ink-soft)]">
           <input
-            className="size-4 accent-[#315b3c]"
-            type="checkbox"
-            name="hasObservations"
             checked={hasObservations}
+            className="size-4 accent-[var(--green-700)]"
+            name="hasObservations"
             onChange={(event) => setHasObservations(event.target.checked)}
+            type="checkbox"
           />
-          Observações?
+          Adicionar observações
         </label>
         {hasObservations ? (
-          <label htmlFor="workstation-notes" className="grid gap-2 text-sm font-medium text-[#294333]">
+          <label className="leaf-label" htmlFor="workstation-notes">
             Descrição das observações
-            <textarea id="workstation-notes" rows={3} className="w-full rounded-xl border border-[#d9e2d8] px-3 py-2 font-normal" name="notes" maxLength={1000} required defaultValue={initialNotes} />
+            <textarea
+              className="leaf-textarea"
+              defaultValue={initialNotes}
+              id="workstation-notes"
+              maxLength={1000}
+              name="notes"
+              required
+              rows={3}
+            />
           </label>
         ) : null}
       </div>
-      <button className={`${isEditing ? "h-10 px-4" : "h-12 px-6"} rounded-xl bg-[#153b2a] font-semibold text-white hover:bg-[#205138]`} type="submit">{isEditing ? "Salvar cadastro" : "Iniciar Nova Montagem"}</button>
+
+      <button className="button button-primary h-[42px] px-5" type="submit">
+        {isEditing ? "Salvar cadastro" : "Iniciar nova montagem"}
+      </button>
     </form>
   );
 }

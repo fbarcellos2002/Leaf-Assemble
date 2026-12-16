@@ -148,9 +148,6 @@ export async function createComponent(_state: CreateComponentState, formData: Fo
       || rawSpecs.psuFormFactors.some((format) => typeof format !== "string" || !psuFormats.includes(format))
     ) return { error: "invalid-specs" };
   }
-  if (category.data === "MOTHERBOARD") {
-    if (typeof rawSpecs.socket !== "string") return { error: "invalid-specs" };
-  }
   if (category.data === "CPU_COOLER") {
     const allSockets: readonly string[] = [...socketChoicesByManufacturer.Intel, ...socketChoicesByManufacturer.AMD];
     const base = rawSpecs.socketBase;

@@ -7,7 +7,7 @@ type Props = { name: string };
 export function RemoveUserButton({ name }: Props) {
   return (
     <button
-      className="h-10 rounded-lg border border-[#e6cbc6] px-4 text-sm font-semibold text-[#8d493f] transition hover:bg-[#fff5f3]"
+      className="button button-danger-subtle min-h-9 px-3.5 text-xs"
       formAction={deleteUser}
       formNoValidate
       onClick={(event) => {
@@ -17,7 +17,7 @@ export function RemoveUserButton({ name }: Props) {
       }}
       type="submit"
     >
-      Remover
+      Remover conta
     </button>
   );
 }

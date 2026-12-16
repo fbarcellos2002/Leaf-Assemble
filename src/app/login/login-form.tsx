@@ -1,26 +1,64 @@
 "use client";
 
+import Link from "next/link";
+import { useFormStatus } from "react-dom";
+
 type Props = { action: (formData: FormData) => Promise<void>; version: string };
+
+function SubmitButton() {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      className="button button-primary h-[42px] w-full"
+      disabled={pending}
+      type="submit"
+    >
+      {pending ? "Entrando…" : "Entrar"}
+    </button>
+  );
+}
 
 export function LoginForm({ action, version }: Props) {
   return (
     <>
-      <form
-        action={action}
-        className="mt-7 space-y-5"
-        onSubmit={() => window.sessionStorage.setItem("leaf-assemble:tab-session", "active")}
-      >
-        <label className="block space-y-2 text-left text-sm font-medium text-[#294333]">
+      <form action={action} autoComplete="on" className="mt-6 flex flex-col gap-4">
+        <label className="leaf-label">
           E-mail
-          <input autoComplete="email" className="h-12 w-full min-w-0 rounded-xl border border-[#d4e0d0] bg-white px-4 text-base text-[#16271e] outline-none transition placeholder:text-[#9aa79c] focus:border-[#5da52f] focus:ring-4 focus:ring-[#5da52f]/10" name="email" placeholder="voce@exemplo.com" required type="email" />
+          <input
+            autoComplete="username"
+            className="leaf-input"
+            maxLength={254}
+            name="email"
+            placeholder="nome@empresa.com.br"
+            required
+            type="email"
+          />
         </label>
-        <label className="block space-y-2 text-left text-sm font-medium text-[#294333]">
+        <label className="leaf-label">
           Senha
-          <input autoComplete="current-password" className="h-12 w-full min-w-0 rounded-xl border border-[#d4e0d0] bg-white px-4 text-base text-[#16271e] outline-none transition placeholder:text-[#9aa79c] focus:border-[#5da52f] focus:ring-4 focus:ring-[#5da52f]/10" name="password" placeholder="Sua senha" required type="password" />
+          <input
+            autoComplete="current-password"
+            className="leaf-input"
+            maxLength={128}
+            name="password"
+            placeholder="Digite sua senha"
+            required
+            type="password"
+          />
         </label>
-        <button className="flex h-12 w-full items-center justify-center rounded-xl bg-[#2f713b] px-5 font-semibold text-white shadow-sm transition hover:bg-[#255f31] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5da52f]" type="submit">Entrar</button>
+        <div className="-mt-1 flex justify-end">
+          <Link
+            className="text-xs font-semibold text-[var(--green-800)] hover:underline"
+            href="/forgot-password"
+          >
+            Esqueci minha senha
+          </Link>
+        </div>
+        <SubmitButton />
       </form>
-      <p className="mt-5 text-center text-xs text-[#718276]">Leaf Assemble · v{version}</p>
+      <p className="mt-4 text-center text-[11px] text-[var(--muted)] tabular-nums">
+        Leaf Assemble · v{version}
+      </p>
     </>
   );
 }

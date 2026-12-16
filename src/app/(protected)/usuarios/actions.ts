@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { passwordPolicySchema } from "@/lib/auth/password-policy";
 import { requireActiveProfile, requireAdminProfile } from "@/lib/auth/profile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -12,12 +13,7 @@ const roleSchema = z.enum(["ADMIN", "VISITANTE"]);
 const createUserSchema = z.object({
   email: z.email(),
   name: z.string().trim().min(2).max(80),
-  password: z.string()
-    .min(8)
-    .max(128)
-    .regex(/[A-Z]/)
-    .regex(/[0-9]/)
-    .regex(/[^A-Za-z0-9]/),
+  password: passwordPolicySchema,
   role: roleSchema,
 });
 const updateUserSchema = z.object({
@@ -27,7 +23,7 @@ const updateUserSchema = z.object({
   isActive: z.enum(["true", "false"]).transform((value) => value === "true"),
 });
 const ownPasswordSchema = z.object({
-  password: z.string().min(8).max(128).regex(/[A-Z]/).regex(/[0-9]/).regex(/[^A-Za-z0-9]/),
+  password: passwordPolicySchema,
   confirmation: z.string(),
 }).refine((data) => data.password === data.confirmation, { path: ["confirmation"] });
 

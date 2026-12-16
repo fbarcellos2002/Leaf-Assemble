@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getSiteUrl } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
-const emailSchema = z.email();
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
 
 export async function requestPasswordReset(formData: FormData) {
   const email = emailSchema.safeParse(formData.get("email"));

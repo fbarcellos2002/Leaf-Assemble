@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { requireActiveProfile } from "@/lib/auth/profile";
 import { evaluateCompatibility, type CompatibilityPart } from "@/lib/compatibility/engine";
+import { asRecord, toCompatibilityPart, unwrapRelatedComponent } from "@/lib/inventory/relations";
 import { componentCategorySchema } from "@/lib/inventory/specs";
 import { createClient } from "@/lib/supabase/server";
 
@@ -123,12 +124,6 @@ const addComponentSchema = z.object({
   selection: z.string().regex(/^[0-9a-f-]{36}~[0-9a-f-]{36}$/i),
 });
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
 export async function addBuildComponent(formData: FormData) {
   await requireActiveProfile();
   const requestedBuildId = z.uuid().safeParse(formData.get("buildId"));
@@ -154,31 +149,19 @@ export async function addBuildComponent(formData: FormData) {
   }
 
   const selectedParts = (selected ?? []).flatMap((item) => {
-    const part = item.components as unknown as {
-      id: string;
-      category: string;
-      manufacturer: string;
-      name: string;
-      model: string;
-      description: string | null;
-      specs: unknown;
-    } | null;
-    if (!part || Array.isArray(part)) return [];
-    return [{
-      id: part.id,
-      lotId: item.lot_id,
-      category: componentCategorySchema.parse(part.category),
-      manufacturer: part.manufacturer,
-      name: part.name,
-      model: part.model,
-      description: part.description,
-      specs: asRecord(part.specs),
-    } satisfies CompatibilityPart];
+    const part = unwrapRelatedComponent(item.components);
+    if (!part || !part.id) return [];
+    const compatPart = toCompatibilityPart({ ...part, id: part.id }, item.lot_id);
+    return compatPart ? [compatPart] : [];
   });
+  const candidateCategory = componentCategorySchema.safeParse(candidate.category);
+  if (!candidateCategory.success) {
+    redirect(`/builds/${parsed.data.buildId}?error=selection-unavailable`);
+  }
   const candidatePart: CompatibilityPart = {
     id: candidate.id,
     lotId,
-    category: componentCategorySchema.parse(candidate.category),
+    category: candidateCategory.data,
     manufacturer: candidate.manufacturer,
     name: candidate.name,
     model: candidate.model,
@@ -237,37 +220,42 @@ export async function addBuildComponent(formData: FormData) {
 
 export async function releaseBuildComponent(formData: FormData) {
   await requireActiveProfile();
-  const buildId = z.uuid().parse(formData.get("buildId"));
-  const buildComponentId = z.uuid().parse(formData.get("buildComponentId"));
+  const buildId = z.uuid().safeParse(formData.get("buildId"));
+  const buildComponentId = z.uuid().safeParse(formData.get("buildComponentId"));
+  if (!buildId.success || !buildComponentId.success) {
+    redirect(buildId.success ? `/builds/${buildId.data}?error=release-failed` : "/builds?error=invalid-input");
+  }
   const supabase = await createClient();
   const { data: releasedCount, error } = await supabase.rpc("release_build_component", {
-    p_build_component_id: buildComponentId,
+    p_build_component_id: buildComponentId.data,
   });
-  if (error) redirect(`/builds/${buildId}?error=release-failed`);
+  if (error) redirect(`/builds/${buildId.data}?error=release-failed`);
   revalidatePath("/estoque");
-  revalidatePath(`/builds/${buildId}`);
-  redirect(`/builds/${buildId}?notice=${(releasedCount ?? 0) > 1 ? "dependencies-released" : "released"}`);
+  revalidatePath(`/builds/${buildId.data}`);
+  redirect(`/builds/${buildId.data}?notice=${(releasedCount ?? 0) > 1 ? "dependencies-released" : "released"}`);
 }
 
 export async function cancelBuild(formData: FormData) {
   await requireActiveProfile();
-  const buildId = z.uuid().parse(formData.get("buildId"));
+  const buildId = z.uuid().safeParse(formData.get("buildId"));
+  if (!buildId.success) redirect("/builds?error=invalid-input");
   const supabase = await createClient();
-  const { error } = await supabase.rpc("cancel_build", { p_build_id: buildId });
-  if (error) redirect(`/builds/${buildId}?error=cancel-failed`);
+  const { error } = await supabase.rpc("cancel_build", { p_build_id: buildId.data });
+  if (error) redirect(`/builds/${buildId.data}?error=cancel-failed`);
   revalidatePath("/estoque");
   revalidatePath("/builds");
-  redirect(`/builds/${buildId}?notice=cancelled`);
+  redirect(`/builds/${buildId.data}?notice=cancelled`);
 }
 
 export async function completeBuild(formData: FormData) {
   await requireActiveProfile();
-  const buildId = z.uuid().parse(formData.get("buildId"));
+  const buildId = z.uuid().safeParse(formData.get("buildId"));
+  if (!buildId.success) redirect("/builds?error=invalid-input");
   const supabase = await createClient();
   const { data: selected } = await supabase
     .from("build_components")
     .select("components(category, specs)")
-    .eq("build_id", buildId)
+    .eq("build_id", buildId.data)
     .eq("is_active", true);
   const selectedParts = (selected ?? []).flatMap((item) => {
     const component = item.components as unknown as { category: string; specs: unknown } | null;
@@ -288,12 +276,12 @@ export async function completeBuild(formData: FormData) {
   if (cpu && cpuSpecs.integratedGraphics !== true) requiredLabels.push(["GPU", "placa de vídeo"]);
   const missing = requiredLabels.filter(([category]) => !categories.has(category)).map(([, label]) => label);
   if (missing.length) {
-    redirect(`/builds/${buildId}?error=missing-components&missing=${encodeURIComponent(missing.join(", "))}`);
+    redirect(`/builds/${buildId.data}?error=missing-components&missing=${encodeURIComponent(missing.join(", "))}`);
   }
-  const { error } = await supabase.rpc("complete_build", { p_build_id: buildId });
-  if (error) redirect(`/builds/${buildId}?error=complete-failed`);
+  const { error } = await supabase.rpc("complete_build", { p_build_id: buildId.data });
+  if (error) redirect(`/builds/${buildId.data}?error=complete-failed`);
   revalidatePath("/estoque");
   revalidatePath("/builds");
-  revalidatePath(`/builds/${buildId}`);
+  revalidatePath(`/builds/${buildId.data}`);
   redirect("/builds?tab=completed&notice=completed");
 }
