@@ -31,7 +31,6 @@ const workspaceNavigation: NavItem[] = [
 const operationsNavigation: NavItem[] = [
   { href: "/estoque", label: "Estoque", icon: "box" },
   { href: "/builds", label: "Montar", icon: "wrench" },
-  { href: "/what-can-i-build", label: "O que posso montar", icon: "compass" },
 ];
 
 const preferencesChangedEvent = "leaf-preferences-change";
@@ -69,7 +68,6 @@ function resolveSectionTitle(pathname: string) {
   if (pathname.startsWith("/builds/new")) return "Nova montagem";
   if (pathname.startsWith("/builds/")) return "Montagem";
   if (pathname.startsWith("/builds")) return "Montar";
-  if (pathname.startsWith("/what-can-i-build")) return "O que posso montar";
   if (pathname.startsWith("/usuarios")) return "Usuários";
   if (pathname.startsWith("/auditoria")) return "Auditoria";
   return "Leaf Assemble";

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     template: "%s · Leaf Assemble",
   },
   description:
-    "Controle de estoque real de peças de computador e planejamento inteligente de montagens.",
+    "Controle de estoque real de peças de computador e montagem de workstations.",
   applicationName: "Leaf Assemble",
   icons: { icon: "/brand/leaf-assemble-icon.jpg" },
 };

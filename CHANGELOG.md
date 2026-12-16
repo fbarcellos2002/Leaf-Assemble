@@ -19,6 +19,7 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ### Removido
 
+- Remove a tela **O que posso montar?** (`/what-can-i-build`), o módulo `src/lib/inventory/capacity.ts` e os respectivos atalhos de navegação, mantendo o foco em **Visão geral**, **Estoque**, **Montar**, **Usuários** e **Auditoria**.
 - Remove definitivamente os resquícios históricos da integração Icecat do repositório (`20260928010000_component_source_data.sql`, `20260928020000_icecat_catalog_search.sql` e `20260929100000_remove_icecat_integration.sql`).
 
 ## [1.0.0] - 2026-12-16

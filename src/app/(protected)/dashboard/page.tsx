@@ -218,8 +218,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             </p>
             <h2 className="mt-1.5 text-lg font-bold text-white">Continue o trabalho</h2>
             <p className="mt-1 text-xs leading-5 text-[#c9ddd0]">
-              Consulte lotes reais, monte workstations compatíveis ou simule o que o estoque permite
-              montar agora.
+              Consulte lotes reais e monte workstations compatíveis com controle atômico de reservas.
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5">
               <Link
@@ -261,13 +260,15 @@ export default async function DashboardPage({ searchParams }: Props) {
                 <Icon className="text-[var(--muted)]" name="right" size={16} />
               </Link>
 
-              <Link className="quick-link" href="/what-can-i-build">
-                <span className="metric-icon metric-violet">
-                  <Icon name="compass" size={17} />
+              <Link className="quick-link" href="/estoque">
+                <span className="metric-icon metric-mint">
+                  <Icon name="box" size={17} />
                 </span>
                 <span className="quick-link-copy">
-                  <strong>O que posso montar?</strong>
-                  <small>Capacidade real, gargalos e peças faltantes</small>
+                  <strong>Consultar estoque</strong>
+                  <small>
+                    {inventory.availableQuantity} unidade(s) livre(s) · {inventory.reservedQuantity} reservada(s)
+                  </small>
                 </span>
                 <Icon className="text-[var(--muted)]" name="right" size={16} />
               </Link>

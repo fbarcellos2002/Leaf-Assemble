@@ -1,79 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { evaluateCompatibility, storageInterfaceSupported } from "@/lib/compatibility/engine";
-import { calculateBuildCapacity, type InventoryPool } from "@/lib/inventory/capacity";
-
-function createCompatibleInventory(overrides?: Partial<Record<InventoryPool["category"], number>>): InventoryPool[] {
-  const qty = (category: InventoryPool["category"]) => overrides?.[category] ?? 1;
-  return [
-    {
-      id: "cpu",
-      category: "CPU",
-      manufacturer: "Intel",
-      model: "Processador com iGPU",
-      specs: { socket: "LGA 1700", memoryTypes: ["DDR4"], integratedGraphics: true, tdpW: 65 },
-      lots: [{ id: "cpu-lot", lotCode: null, available: qty("CPU") }],
-    },
-    {
-      id: "board",
-      category: "MOTHERBOARD",
-      manufacturer: "Marca de teste",
-      model: "Placa-mãe",
-      specs: {
-        socket: "LGA 1700",
-        memoryType: "DDR4",
-        memorySlots: 4,
-        maxMemoryGb: 64,
-        supportedMemoryFrequenciesMhz: [3200],
-        storageInterfaces: ["M.2 NVMe"],
-        storageInterfaceCounts: { "M.2 NVMe": 1 },
-        pcieSlots: 1,
-        formFactor: "ATX",
-      },
-      lots: [{ id: "board-lot", lotCode: "B-1", available: qty("MOTHERBOARD") }],
-    },
-    {
-      id: "ram",
-      category: "RAM",
-      manufacturer: "Marca de teste",
-      model: "Memória RAM",
-      specs: { memoryType: "DDR4", capacityGb: 16, frequencyMhz: 3200, formFactor: "DIMM", ecc: false },
-      lots: [{ id: "ram-lot", lotCode: "R-1", available: qty("RAM") }],
-    },
-    {
-      id: "cooler",
-      category: "CPU_COOLER",
-      manufacturer: "Marca de teste",
-      model: "Cooler compatível",
-      specs: { socketBase: "LGA 1700", socketAdapter: false, coolerType: "Air cooler", supportedSockets: ["LGA 1700"] },
-      lots: [{ id: "cooler-lot", lotCode: "C-1", available: qty("CPU_COOLER") }],
-    },
-    {
-      id: "storage",
-      category: "STORAGE",
-      manufacturer: "Marca de teste",
-      model: "SSD",
-      specs: { interface: "M.2 NVMe", type: "SSD", capacityGb: 512 },
-      lots: [{ id: "storage-lot", lotCode: "S-1", available: qty("STORAGE") }],
-    },
-    {
-      id: "psu",
-      category: "PSU",
-      manufacturer: "Marca de teste",
-      model: "Fonte",
-      specs: { wattageW: 550, efficiencyRating: "80 Plus Bronze", formFactor: "ATX", activePfc: true },
-      lots: [{ id: "psu-lot", lotCode: "P-1", available: qty("PSU") }],
-    },
-    {
-      id: "case",
-      category: "CASE",
-      manufacturer: "Marca de teste",
-      model: "Gabinete",
-      specs: { formFactorSupport: ["ATX"], psuFormFactors: ["ATX"] },
-      lots: [{ id: "case-lot", lotCode: null, available: qty("CASE") }],
-    },
-  ];
-}
 
 describe("processadores, memória e compatibilidade", () => {
   it("considera cooler genérico compatível com socket de CPU e placa-mãe", () => {
@@ -241,38 +168,5 @@ describe("processadores, memória e compatibilidade", () => {
     const mixedRam = evaluateCompatibility([board, ram1, ram2]);
     expect(mixedRam.status).toBe("warning");
     expect(mixedRam.checks.some((check) => check.reason.includes("menor frequência"))).toBe(true);
-  });
-});
-
-describe("cálculo de capacidade de montagem", () => {
-  it("mantém o campo de gráficos integrados no cálculo da composição sem GPU discreta", () => {
-    const result = calculateBuildCapacity(createCompatibleInventory());
-    expect(result.buildsNow).toBe(1);
-    expect(result.buildsWithPurchases).toBeNull();
-  });
-
-  it("identifica gargalo e conjuntos a uma peça de completar", () => {
-    const inventory = createCompatibleInventory({
-      CPU: 2,
-      MOTHERBOARD: 2,
-      RAM: 1,
-      CPU_COOLER: 2,
-      STORAGE: 2,
-      PSU: 2,
-      CASE: 2,
-    });
-
-    const result = calculateBuildCapacity(inventory);
-    expect(result.compatibleBuilds).toBe(1);
-    expect(result.onePartAwayBuilds).toBe(1);
-    expect(result.onePartAwayByCategory.RAM).toBe(1);
-    expect(result.bottleneck).toBe("RAM");
-  });
-
-  it("calcula cenário hipotético de compras apenas quando solicitado", () => {
-    const inventory = createCompatibleInventory({ RAM: 1 });
-    const withPurchases = calculateBuildCapacity(inventory, [], { includePurchaseScenario: true });
-    expect(withPurchases.buildsWithPurchases).not.toBeNull();
-    expect(withPurchases.buildsWithPurchases!).toBeGreaterThanOrEqual(withPurchases.buildsNow);
   });
 });

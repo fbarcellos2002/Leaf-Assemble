@@ -63,14 +63,12 @@ npm run build
 - Catálogo com especificações padronizadas por categoria, catálogo canônico de sockets, lotes, entrada e baixa de estoque e controle de unidades disponíveis, reservadas e usadas.
 - Motor de compatibilidade centralizado (`src/lib/compatibility/engine.ts`) com estados compatível, alerta, incompatível e informação insuficiente.
 - Criação e edição de builds, bancada visual interativa em 2D com slots dinâmicos derivados da placa-mãe, reserva/liberação atômica com cascata de dependências, cancelamento e conclusão no banco.
-- Dashboard com distribuição por categoria e tela **O que posso montar?** (`/what-can-i-build`) com capacidade real, gargalos e montagens a uma peça de completar.
-- Identidade visual alinhada ao padrão **Leaf Quality**, com tema claro padrão e alternador de tema escuro.
+- Dashboard com distribuição do estoque real por categoria e atalhos para estoque e montagens.
+- Identidade visual própria do **Leaf Assemble** combinada à paleta e tipografia refinadas, com tema claro padrão e alternador de tema escuro.
 
 ## Próximos passos planejados
 
-- Formulário de upload e visualização de fotos dos componentes (tabela `component_images` e bucket privado já configurados no banco).
+- Simplificação progressiva das telas de estoque e montagem conforme a nova visão do produto.
 - Expansão contínua de testes de integração contra o banco Supabase.
-
-A estimativa de builds depende da qualidade e completude das especificações cadastradas. Dados desconhecidos não são tratados como confirmação de compatibilidade; buscas que atinjam o limite computacional são identificadas na tela.
 
 O acesso de usuários e cada operação de estoque são validados no servidor e no banco (RLS + funções RPC `security definer`). A interface não é a única camada de segurança.
