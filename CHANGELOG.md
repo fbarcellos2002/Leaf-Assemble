@@ -6,7 +6,7 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ### Alterado
 
-- **Identidade visual equilibrada:** combina a paleta e tipografia atualizadas do padrão Leaf Quality com a identidade clássica do Leaf Assemble (barra lateral verde-floresta profunda com perfil e saída integrados, cartão de acesso rápido no painel e cabeçalho centralizado no login, sem card de switcher de outro produto).
+- **Identidade visual equilibrada e modo escuro corrigido:** combina o padrão visual refinado com barra lateral verde-floresta mais compacta (`216px`), menu **Conta** centralizado na barra lateral, script anti-flash para tema escuro em todas as rotas (inclusive login e redefinição de senha), contraste ajustado em selects/modais/botões e **Dashboard** redesenhado com indicadores mais compactos, panorama visual por categoria com barras de saldo e lista de montagens recentes.
 - **Montador 2D redesenhado e responsivo:** novo diagrama interativo estilo Gunsmith (inspirado em Arena Breakout) com gabinete em corte anatômico, placa-mãe escalada por formato (`XL-ATX` a `Mini-ITX`), diferenciação visual de Air Cooler e Water Cooler AIO, slots DIMM/M.2/SATA/PCIe reais, linhas-guia sem cruzamento e layout mobile dedicado.
 - **Cadastros de componentes simplificados:** corrige rótulos duplicados ou confusos (`VRAM (GB)`, `Capacidade (GB)`, `Tipo de memória` em RAM, `Frequência máxima de memória` em placa-mãe e `Micro-ATX (m-ATX)` em gabinetes), separa especificações opcionais em bloco recolhível, inclui `DDR2` em CPUs, remove opções fora de escopo desktop (`LPDDR*`, `USB` em armazenamento interno) e exibe contagens por interface na ficha técnica da placa-mãe.
 

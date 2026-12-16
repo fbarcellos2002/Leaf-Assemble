@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { signOut } from "@/app/login/actions";
 import { BrandLogo } from "@/components/brand-logo";
@@ -87,12 +87,34 @@ function getInitials(name: string) {
 export function AppShell({ authUserId, name, role, children }: Props) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDetailsElement>(null);
   const collapsed = useSyncExternalStore(subscribeToPreferences, getSidebarSnapshot, () => false);
   const theme = useSyncExternalStore(subscribeToPreferences, getThemeSnapshot, () => "light");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    function handleOutsideClick(event: PointerEvent) {
+      const menu = accountMenuRef.current;
+      if (!menu?.open) return;
+      if (!menu.contains(event.target as Node)) {
+        menu.removeAttribute("open");
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        accountMenuRef.current?.removeAttribute("open");
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
 
   function toggleCollapsed() {
     try {
@@ -113,7 +135,8 @@ export function AppShell({ authUserId, name, role, children }: Props) {
   }
 
   function closeAccountMenu() {
-    document.querySelector<HTMLDetailsElement>(".account-menu")?.removeAttribute("open");
+    accountMenuRef.current?.removeAttribute("open");
+    setMobileOpen(false);
   }
 
   const adminNavigation: NavItem[] = [
@@ -134,7 +157,7 @@ export function AppShell({ authUserId, name, role, children }: Props) {
         onClick={() => setMobileOpen(false)}
         title={collapsed ? item.label : undefined}
       >
-        <Icon name={item.icon} size={18} />
+        <Icon name={item.icon} size={17} />
         <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
       </Link>
     );
@@ -144,10 +167,7 @@ export function AppShell({ authUserId, name, role, children }: Props) {
   const roleLabel = role === "ADMIN" ? "Administrador" : "Visitante";
 
   return (
-    <div
-      data-theme={theme}
-      className={`workspace ${collapsed ? "is-sidebar-collapsed" : ""}`}
-    >
+    <div className={`workspace ${collapsed ? "is-sidebar-collapsed" : ""}`}>
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo principal
       </a>
@@ -177,9 +197,6 @@ export function AppShell({ authUserId, name, role, children }: Props) {
               onClick={() => setMobileOpen(false)}
             />
           ) : null}
-          <span className={`sidebar-version-badge ${collapsed ? "lg:hidden" : ""}`}>
-            v{appVersion}
-          </span>
           <button
             aria-label="Fechar menu"
             className="rounded-lg p-1.5 text-[var(--sidebar-ink-soft)] hover:bg-[var(--sidebar-hover)] lg:hidden"
@@ -195,45 +212,63 @@ export function AppShell({ authUserId, name, role, children }: Props) {
           {workspaceNavigation.map(renderNavLink)}
 
           <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>
-            ESTOQUE E MONTAGEM
+            OPERAÇÃO
           </p>
           {operationsNavigation.map(renderNavLink)}
 
           <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>
-            ADMINISTRAÇÃO
+            SISTEMA
           </p>
           {adminNavigation.map(renderNavLink)}
         </nav>
 
         <div className="sidebar-bottom">
           <DatabaseLatency authUserId={authUserId} compact={collapsed} />
-          <button
-            aria-label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
-            className="sidebar-utility-btn"
-            onClick={toggleTheme}
-            title={collapsed ? (theme === "dark" ? "Tema claro" : "Tema escuro") : undefined}
-            type="button"
-          >
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
-            <span className={collapsed ? "lg:hidden" : ""}>
-              {theme === "dark" ? "Tema claro" : "Tema escuro"}
-            </span>
-          </button>
 
-          <div className="sidebar-user-card">
-            <span aria-hidden="true" className="sidebar-user-avatar">
-              {getInitials(name)}
-            </span>
-            <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
-              <p className="truncate text-xs font-semibold text-[var(--sidebar-ink)]">{name}</p>
-              <p className="text-[11px] text-[var(--sidebar-muted)]">{roleLabel}</p>
+          <details className="sidebar-account" ref={accountMenuRef}>
+            <summary
+              aria-label={`Conta de ${name}`}
+              className="sidebar-account-trigger"
+              title={collapsed ? `${name} (${roleLabel})` : "Abrir opções da conta"}
+            >
+              <span aria-hidden="true" className="sidebar-user-avatar">
+                {getInitials(name)}
+              </span>
+              <span className={`min-w-0 flex-1 text-left ${collapsed ? "lg:hidden" : ""}`}>
+                <span className="block truncate text-xs font-semibold text-[var(--sidebar-ink)]">
+                  {name}
+                </span>
+                <span className="block truncate text-[10.5px] text-[var(--sidebar-muted)]">
+                  {roleLabel}
+                </span>
+              </span>
+              <Icon
+                className={`shrink-0 text-[var(--sidebar-muted)] ${collapsed ? "lg:hidden" : ""}`}
+                name="dots"
+                size={15}
+              />
+            </summary>
+
+            <div className="sidebar-account-popover">
+              <div className="account-popover-user">
+                <strong>{name}</strong>
+                <small>{roleLabel}</small>
+              </div>
+              <Link href="/usuarios" onClick={closeAccountMenu}>
+                <Icon name="lock" size={14} /> Minha conta e senha
+              </Link>
+              {role === "ADMIN" ? (
+                <Link href="/auditoria" onClick={closeAccountMenu}>
+                  <Icon name="clipboard" size={14} /> Trilha de auditoria
+                </Link>
+              ) : null}
+              <form action={signOut}>
+                <button className="sidebar-account-logout" type="submit">
+                  <Icon name="logout" size={14} /> Sair
+                </button>
+              </form>
             </div>
-            <form action={signOut} className={collapsed ? "lg:hidden" : ""}>
-              <button className="sidebar-logout-btn" type="submit">
-                Sair
-              </button>
-            </form>
-          </div>
+          </details>
 
           <div className={`sidebar-footer ${collapsed ? "lg:hidden" : ""}`}>
             <span>Leaf Assemble</span>
@@ -278,30 +313,15 @@ export function AppShell({ authUserId, name, role, children }: Props) {
             >
               <Icon name="search" size={18} />
             </Link>
-            <details className="account-menu">
-              <summary aria-label={`Menu da conta de ${name}`} className="avatar">
-                {getInitials(name)}
-              </summary>
-              <div className="account-popover">
-                <div className="account-popover-user">
-                  <strong>{name}</strong>
-                  <small>{roleLabel}</small>
-                </div>
-                <Link href="/usuarios" onClick={closeAccountMenu}>
-                  <Icon name="lock" size={15} /> Minha conta e senha
-                </Link>
-                {role === "ADMIN" ? (
-                  <Link href="/auditoria" onClick={closeAccountMenu}>
-                    <Icon name="clipboard" size={15} /> Trilha de auditoria
-                  </Link>
-                ) : null}
-                <form action={signOut}>
-                  <button type="submit">
-                    <Icon name="logout" size={15} /> Sair
-                  </button>
-                </form>
-              </div>
-            </details>
+            <button
+              aria-label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
+              className="icon-button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
+              type="button"
+            >
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+            </button>
           </div>
         </header>
 
