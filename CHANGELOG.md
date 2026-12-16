@@ -4,6 +4,19 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ## Não lançado
 
+### Alterado
+
+- **Identidade visual equilibrada:** combina a paleta e tipografia atualizadas do padrão Leaf Quality com a identidade clássica do Leaf Assemble (barra lateral verde-floresta profunda com perfil e saída integrados, cartão de acesso rápido no painel e cabeçalho centralizado no login, sem card de switcher de outro produto).
+- **Montador 2D redesenhado e responsivo:** novo diagrama interativo estilo Gunsmith (inspirado em Arena Breakout) com gabinete em corte anatômico, placa-mãe escalada por formato (`XL-ATX` a `Mini-ITX`), diferenciação visual de Air Cooler e Water Cooler AIO, slots DIMM/M.2/SATA/PCIe reais, linhas-guia sem cruzamento e layout mobile dedicado.
+- **Cadastros de componentes simplificados:** corrige rótulos duplicados ou confusos (`VRAM (GB)`, `Capacidade (GB)`, `Tipo de memória` em RAM, `Frequência máxima de memória` em placa-mãe e `Micro-ATX (m-ATX)` em gabinetes), separa especificações opcionais em bloco recolhível, inclui `DDR2` em CPUs, remove opções fora de escopo desktop (`LPDDR*`, `USB` em armazenamento interno) e exibe contagens por interface na ficha técnica da placa-mãe.
+
+### Corrigido
+
+- **Compatibilidade NVMe / PCIe x4:** alinha o motor TypeScript e as funções SQL (`build_slot_conflict` e `build_selection_conflict` via migration `20261216120000_align_storage_and_ram_compatibility.sql`) para reconhecer `M.2 NVMe` / `NVMe` e `PCIe 3.0/4.0/5.0 x4` como slots compatíveis entre si, emitindo alerta de geração PCIe quando o SSD excede o slot.
+- **Formato físico de RAM (`SO-DIMM` / `CAMM2`):** passa a bloquear memórias `SO-DIMM` e `CAMM2` em placas-mãe desktop (`ATX`, `m-ATX`, `E-ATX`, `XL-ATX`) no motor e no banco, e emitir alerta em placas compactas (`Mini-ITX`/`Mini-DTX`).
+- **Validação de fonte (PSU):** elimina falsos `"Dados insuficientes"` quando o campo opcional `TDP` da CPU fica vazio mas a GPU já informa `recommendedPsuW`, e valida fontes em sistemas com gráficos integrados.
+- **Alertas extras de compatibilidade e cadastro:** alerta para geração PCIe da GPU acima da placa-mãe, pentes de RAM com frequências distintas ou mistura ECC/não-ECC, além de impedir `threads < núcleos` e `clock boost < clock base` no cadastro de CPUs.
+
 ## [1.0.0] - 2026-12-16
 
 ### Adicionado

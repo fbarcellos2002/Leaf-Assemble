@@ -211,63 +211,82 @@ export default async function DashboardPage({ searchParams }: Props) {
           </div>
         </section>
 
-        <section className="panel panel-padded">
-          <div className="panel-heading">
-            <div>
-              <p className="panel-kicker">ATALHOS</p>
-              <h2>Acesso rápido</h2>
-              <p className="panel-subtitle">Vá direto ao fluxo que precisa</p>
+        <div className="flex flex-col gap-4">
+          <section className="hero-quick-panel p-6">
+            <p className="text-[10px] font-bold tracking-[0.14em] text-[#9be086] uppercase">
+              ACESSO RÁPIDO
+            </p>
+            <h2 className="mt-1.5 text-lg font-bold text-white">Continue o trabalho</h2>
+            <p className="mt-1 text-xs leading-5 text-[#c9ddd0]">
+              Consulte lotes reais, monte workstations compatíveis ou simule o que o estoque permite
+              montar agora.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <Link
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-xs font-bold text-[#203b2c] transition hover:bg-[#edf5ef]"
+                href="/estoque"
+              >
+                <Icon name="box" size={15} />
+                Ver estoque
+              </Link>
+              <Link
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/25 px-4 text-xs font-semibold text-white transition hover:bg-white/10"
+                href="/builds/new"
+              >
+                <Icon name="plus" size={15} />
+                Novo build
+              </Link>
             </div>
-          </div>
+          </section>
 
-          <div className="quick-link-list">
-            <Link className="quick-link" href="/estoque">
-              <span className="metric-icon metric-mint">
-                <Icon name="box" size={17} />
-              </span>
-              <span className="quick-link-copy">
-                <strong>Consultar estoque</strong>
-                <small>Peças disponíveis, lotes e especificações</small>
-              </span>
-              <Icon className="text-[var(--muted)]" name="right" size={16} />
-            </Link>
+          <section className="panel panel-padded">
+            <div className="panel-heading">
+              <div>
+                <p className="panel-kicker">ATALHOS</p>
+                <h2>Fluxos principais</h2>
+              </div>
+            </div>
 
-            <Link className="quick-link" href="/builds">
-              <span className="metric-icon metric-blue">
-                <Icon name="wrench" size={17} />
-              </span>
-              <span className="quick-link-copy">
-                <strong>Montar computadores</strong>
-                <small>{incompleteBuilds} em andamento · {completeBuilds} concluída(s)</small>
-              </span>
-              <Icon className="text-[var(--muted)]" name="right" size={16} />
-            </Link>
-
-            <Link className="quick-link" href="/what-can-i-build">
-              <span className="metric-icon metric-violet">
-                <Icon name="compass" size={17} />
-              </span>
-              <span className="quick-link-copy">
-                <strong>O que posso montar?</strong>
-                <small>Capacidade real, gargalos e peças faltantes</small>
-              </span>
-              <Icon className="text-[var(--muted)]" name="right" size={16} />
-            </Link>
-
-            {profile.role === "ADMIN" ? (
-              <Link className="quick-link" href="/estoque/novo">
-                <span className="metric-icon metric-amber">
-                  <Icon name="plus" size={17} />
+            <div className="quick-link-list">
+              <Link className="quick-link" href="/builds">
+                <span className="metric-icon metric-blue">
+                  <Icon name="wrench" size={17} />
                 </span>
                 <span className="quick-link-copy">
-                  <strong>Cadastrar componente</strong>
-                  <small>Registrar nova peça e estoque inicial</small>
+                  <strong>Montar computadores</strong>
+                  <small>
+                    {incompleteBuilds} em andamento · {completeBuilds} concluída(s)
+                  </small>
                 </span>
                 <Icon className="text-[var(--muted)]" name="right" size={16} />
               </Link>
-            ) : null}
-          </div>
-        </section>
+
+              <Link className="quick-link" href="/what-can-i-build">
+                <span className="metric-icon metric-violet">
+                  <Icon name="compass" size={17} />
+                </span>
+                <span className="quick-link-copy">
+                  <strong>O que posso montar?</strong>
+                  <small>Capacidade real, gargalos e peças faltantes</small>
+                </span>
+                <Icon className="text-[var(--muted)]" name="right" size={16} />
+              </Link>
+
+              {profile.role === "ADMIN" ? (
+                <Link className="quick-link" href="/estoque/novo">
+                  <span className="metric-icon metric-amber">
+                    <Icon name="plus" size={17} />
+                  </span>
+                  <span className="quick-link-copy">
+                    <strong>Cadastrar componente</strong>
+                    <small>Registrar nova peça e estoque inicial</small>
+                  </span>
+                  <Icon className="text-[var(--muted)]" name="right" size={16} />
+                </Link>
+              ) : null}
+            </div>
+          </section>
+        </div>
       </div>
 
       <p className="helper-note">

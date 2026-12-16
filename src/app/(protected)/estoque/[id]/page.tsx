@@ -33,8 +33,18 @@ const processorReference = (manufacturer: string) => {
   return null;
 };
 
-function formatSpec(value: unknown) {
+function formatSpec(key: string, value: unknown, specs: Record<string, unknown>) {
   if (typeof value === "boolean") return value ? "Sim" : "Não";
+  if (key === "storageInterfaces" && Array.isArray(value)) {
+    const counts = asRecord(specs.storageInterfaceCounts);
+    return value
+      .map((item) => {
+        const label = String(item);
+        const count = counts[label];
+        return typeof count === "number" ? `${label} (${count}×)` : label;
+      })
+      .join(", ");
+  }
   if (Array.isArray(value)) return value.join(", ");
   return String(value);
 }
@@ -153,7 +163,7 @@ export default async function ComponentDetailPage({ params, searchParams }: Prop
                     {field?.unit ? ` (${field.unit})` : ""}
                   </dt>
                   <dd className="mt-1 text-sm font-medium text-[var(--ink-strong)]">
-                    {formatSpec(value)}
+                    {formatSpec(key, value, specs)}
                   </dd>
                 </div>
               );

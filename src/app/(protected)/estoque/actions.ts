@@ -80,17 +80,22 @@ export async function createComponent(_state: CreateComponentState, formData: Fo
     const processorSockets: readonly string[] = fields.data.manufacturer === "Intel"
       ? socketChoicesByManufacturer.Intel
       : fields.data.manufacturer === "AMD" ? socketChoicesByManufacturer.AMD : [];
+    const allowedMemoryTypes = specChoices.CPU?.memoryTypes ?? [];
     const generation = typeof rawSpecs.socket === "string"
       ? getProcessorGeneration(fields.data.manufacturer, rawSpecs.socket)
       : undefined;
+    const baseClock = typeof rawSpecs.baseClockMhz === "number" ? rawSpecs.baseClockMhz : undefined;
+    const boostClock = typeof rawSpecs.boostClockMhz === "number" ? rawSpecs.boostClockMhz : undefined;
     if (
       !generation
       || rawSpecs.generation !== generation
       || !processorSockets.includes(rawSpecs.socket as string)
       || typeof rawSpecs.cores !== "number" || !Number.isInteger(rawSpecs.cores) || rawSpecs.cores < 1
-      || typeof rawSpecs.threads !== "number" || !Number.isInteger(rawSpecs.threads) || rawSpecs.threads < 1
+      || typeof rawSpecs.threads !== "number" || !Number.isInteger(rawSpecs.threads) || rawSpecs.threads < rawSpecs.cores
+      || (baseClock !== undefined && boostClock !== undefined && boostClock < baseClock)
       || typeof rawSpecs.integratedGraphics !== "boolean"
       || !Array.isArray(rawSpecs.memoryTypes) || rawSpecs.memoryTypes.length === 0
+      || rawSpecs.memoryTypes.some((item) => typeof item !== "string" || !allowedMemoryTypes.includes(item))
     ) return { error: "invalid-specs" };
   }
   if (category.data === "RAM") {

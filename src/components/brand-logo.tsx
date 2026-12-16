@@ -26,15 +26,17 @@ function BrandLogoContent({ compact }: { compact?: boolean }) {
 export function BrandLogo({
   className = "",
   compact = false,
+  inverse = false,
   href,
   onClick,
 }: {
   className?: string;
   compact?: boolean;
+  inverse?: boolean;
   href?: string;
   onClick?: () => void;
 }) {
-  const classes = `brand-lockup ${className}`.trim();
+  const classes = `brand-lockup ${inverse ? "brand-lockup-inverse" : ""} ${className}`.trim();
   if (href) {
     return (
       <Link aria-label="Leaf Assemble" className={classes} href={href} onClick={onClick}>

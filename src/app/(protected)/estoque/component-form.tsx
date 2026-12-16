@@ -13,6 +13,7 @@ import {
   socketChoicesByManufacturer as defaultSocketChoices,
   specChoices,
   specFields,
+  specOptionLabels,
   storageInterfaceRequiresSsd,
 } from "@/lib/inventory/specs";
 
@@ -47,6 +48,11 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
   const [lotNoInformation, setLotNoInformation] = useState(false);
   const [lotNotes, setLotNotes] = useState("");
   const [showLotDetails, setShowLotDetails] = useState(false);
+  const [showOptionalSpecs, setShowOptionalSpecs] = useState(false);
+
+  function getOptionLabel(fieldKey: string, option: string) {
+    return specOptionLabels[category]?.[fieldKey]?.[option] ?? option;
+  }
 
   function updateSpecValue(key: string, value: string) {
     setSpecValues((current) => ({ ...current, [key]: value }));
@@ -89,7 +95,7 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
         .filter((field) => isSpecFieldRequired(field))
         .map((field) => `spec_${field.key}`),
     ];
-    return requiredNames.filter((name) => {
+    const missing = requiredNames.filter((name) => {
       if (name === "manufacturer") return !manufacturer.trim();
       if (name === "model") {
         return (
@@ -116,11 +122,13 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
           .filter(Boolean).length === 0;
       }
       if (field?.type === "number") {
+        const numeric = Number(value);
+        const integerField = field.key === "maxMemoryGb" || field.key === "cores" || field.key === "threads";
         return (
           !value ||
-          !Number.isFinite(Number(value)) ||
-          Number(value) < (field.min ?? 0) ||
-          (field.key === "maxMemoryGb" && !Number.isInteger(Number(value)))
+          !Number.isFinite(numeric) ||
+          numeric < (field.min ?? 0) ||
+          (integerField && !Number.isInteger(numeric))
         );
       }
       if (field?.type === "number-list") {
@@ -131,6 +139,34 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
       }
       return !value;
     });
+
+    if (category === "CPU") {
+      const cores = Number(specValues.cores);
+      const threads = Number(specValues.threads);
+      if (
+        specValues.cores?.trim() &&
+        specValues.threads?.trim() &&
+        Number.isFinite(cores) &&
+        Number.isFinite(threads) &&
+        threads < cores &&
+        !missing.includes("spec_threads")
+      ) {
+        missing.push("spec_threads");
+      }
+      const baseClock = Number(specValues.baseClockMhz);
+      const boostClock = Number(specValues.boostClockMhz);
+      if (
+        specValues.baseClockMhz?.trim() &&
+        specValues.boostClockMhz?.trim() &&
+        Number.isFinite(baseClock) &&
+        Number.isFinite(boostClock) &&
+        boostClock < baseClock
+      ) {
+        missing.push("spec_boostClockMhz");
+      }
+    }
+
+    return missing;
   }
 
   function storageInterfaceMax(option: string) {
@@ -138,9 +174,34 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
   }
 
   function showRequiredError(name: string) {
-    return invalidFields.has(name) ? (
-      <span className="text-xs font-semibold text-[var(--red-800)]">Item obrigatório</span>
-    ) : null;
+    if (!invalidFields.has(name)) return null;
+    if (
+      name === "spec_threads" &&
+      category === "CPU" &&
+      specValues.cores?.trim() &&
+      specValues.threads?.trim() &&
+      Number(specValues.threads) < Number(specValues.cores)
+    ) {
+      return (
+        <span className="text-xs font-semibold text-[var(--red-800)]">
+          Não pode ser menor que os núcleos
+        </span>
+      );
+    }
+    if (
+      name === "spec_boostClockMhz" &&
+      category === "CPU" &&
+      specValues.baseClockMhz?.trim() &&
+      specValues.boostClockMhz?.trim() &&
+      Number(specValues.boostClockMhz) < Number(specValues.baseClockMhz)
+    ) {
+      return (
+        <span className="text-xs font-semibold text-[var(--red-800)]">
+          Deve ser maior ou igual ao clock base
+        </span>
+      );
+    }
+    return <span className="text-xs font-semibold text-[var(--red-800)]">Item obrigatório</span>;
   }
 
   const previewSpecs: Record<string, unknown> = {};
@@ -173,7 +234,7 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     const options = specChoices[category]?.[field.key];
     const listField = field.type === "text-list" || field.type === "number-list";
     const placeholder = field.hint;
-    const invalid = isSpecFieldRequired(field) && invalidFields.has(`spec_${field.key}`);
+    const invalid = invalidFields.has(`spec_${field.key}`);
     const inputClass = `leaf-input ${invalid ? "!border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : ""}`;
     const selectClass = `leaf-select ${invalid ? "!border-[var(--red-800)] ring-1 ring-[var(--red-800)]" : ""}`;
 
@@ -631,7 +692,7 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
                   }}
                   type="checkbox"
                 />
-                <span>{option}</span>
+                <span>{getOptionLabel(field.key, option)}</span>
               </label>
             ))}
           </div>
@@ -655,8 +716,8 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
           <option value="">Selecione uma opção</option>
           {options.map((option) => (
             <option key={option} value={option}>
-              {option}
-              {field.unit ? ` ${field.unit}` : field.key === "vramGb" ? " GB" : ""}
+              {getOptionLabel(field.key, option)}
+              {field.unit ? ` ${field.unit}` : ""}
             </option>
           ))}
         </select>
@@ -664,6 +725,11 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
     }
 
     const datalistId = `options-${category}-${field.key}`;
+    const isIntegerNumber =
+      field.key === "maxMemoryGb" ||
+      field.key === "maxMemoryCapacityGb" ||
+      field.key === "cores" ||
+      field.key === "threads";
     return (
       <>
         <input
@@ -678,7 +744,7 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
           placeholder={placeholder ?? (listField ? "Separe os valores por vírgula" : undefined)}
           readOnly={category === "CPU" && field.key === "generation"}
           required={field.required}
-          step={field.type === "number" ? (field.key === "maxMemoryGb" ? "1" : "any") : undefined}
+          step={field.type === "number" ? (isIntegerNumber ? "1" : "any") : undefined}
           type={field.type === "number" ? "number" : "text"}
           value={value}
         />
@@ -706,6 +772,10 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
         }
         event.preventDefault();
         setInvalidFields(new Set(missing));
+        const hasOptionalInvalid = specFields[category].some(
+          (field) => !isSpecFieldRequired(field) && missing.includes(`spec_${field.key}`),
+        );
+        if (hasOptionalInvalid) setShowOptionalSpecs(true);
         window.requestAnimationFrame(() => {
           const firstInvalid = [
             ...(formRef.current?.querySelectorAll<HTMLElement>("[data-required-field]") ?? []),
@@ -753,6 +823,7 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
               setLotNoInformation(false);
               setLotNotes("");
               setShowLotDetails(false);
+              setShowOptionalSpecs(false);
               setInvalidFields(new Set());
             }}
             value={category}
@@ -881,45 +952,93 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
           <h2 className="text-base font-bold text-[var(--ink-strong)]">Especificações técnicas</h2>
           <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
             {category === "CPU"
-              ? "Preencha os dados conhecidos. A geração é preenchida automaticamente de acordo com o socket."
-              : "Preencha manualmente o que souber usando as opções padronizadas."}
+              ? "Preencha os campos principais de compatibilidade. A geração é preenchida automaticamente pelo socket."
+              : "Preencha os campos principais de compatibilidade usando as opções padronizadas."}
           </p>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {specFields[category]
-              .filter(
-                (field) =>
-                  category !== "CPU_COOLER" ||
-                  field.key !== "adapterSockets" ||
-                  (specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true"),
-              )
-              .map((field) => {
-                const required = isSpecFieldRequired(field);
-                const fullWidth =
-                  field.type === "text-list" ||
-                  (category === "MOTHERBOARD" && field.key === "socket");
-                return (
-                  <div
-                    key={field.key}
-                    className={`grid gap-1.5 text-xs font-semibold text-[var(--field-label-color)] ${
-                      fullWidth ? "sm:col-span-2" : ""
-                    } ${required && invalidFields.has(`spec_${field.key}`) ? "rounded-lg border border-[var(--red-800)] p-3" : ""}`}
-                    data-required-field={required ? `spec_${field.key}` : undefined}
-                  >
-                    <p className="flex items-center justify-between gap-2">
-                      <span>
-                        {field.label}
-                        {field.unit ? ` (${field.unit})` : ""}
-                      </span>
-                      {required ? showRequiredError(`spec_${field.key}`) : null}
-                    </p>
-                    {renderSpecField(field)}
-                    {field.hint && field.type === "boolean" ? (
-                      <span className="text-xs font-normal text-[var(--muted)]">{field.hint}</span>
-                    ) : null}
+          {(() => {
+            const visibleFields = specFields[category].filter((field) => {
+              if (category !== "CPU_COOLER") return true;
+              if (field.key === "socketAdapter") return specValues.socketBase !== "Genérico";
+              if (field.key === "adapterSockets") {
+                return specValues.socketBase !== "Genérico" && specValues.socketAdapter === "true";
+              }
+              return true;
+            });
+            const requiredSpecFields = visibleFields.filter((field) => isSpecFieldRequired(field));
+            const optionalSpecFields = visibleFields.filter((field) => !isSpecFieldRequired(field));
+            const filledOptionalCount = optionalSpecFields.filter((field) => {
+              const raw = specValues[field.key]?.trim();
+              return Boolean(raw && (field.type !== "boolean" || raw === "true"));
+            }).length;
+
+            const renderFieldCard = (field: (typeof specFields)[ComponentCategory][number]) => {
+              const fullWidth =
+                field.type === "text-list" ||
+                (category === "MOTHERBOARD" && field.key === "socket");
+              const hasError = invalidFields.has(`spec_${field.key}`);
+              return (
+                <div
+                  key={field.key}
+                  className={`grid gap-1.5 text-xs font-semibold text-[var(--field-label-color)] ${
+                    fullWidth ? "sm:col-span-2" : ""
+                  } ${hasError ? "rounded-lg border border-[var(--red-800)] p-3" : ""}`}
+                  data-required-field={`spec_${field.key}`}
+                >
+                  <p className="flex items-center justify-between gap-2">
+                    <span>
+                      {field.label}
+                      {field.unit ? ` (${field.unit})` : ""}
+                    </span>
+                    {showRequiredError(`spec_${field.key}`)}
+                  </p>
+                  {renderSpecField(field)}
+                  {field.hint && field.type === "boolean" ? (
+                    <span className="text-xs font-normal text-[var(--muted)]">{field.hint}</span>
+                  ) : null}
+                </div>
+              );
+            };
+
+            return (
+              <>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {requiredSpecFields.map(renderFieldCard)}
+                </div>
+
+                {optionalSpecFields.length > 0 ? (
+                  <div className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[var(--ink-strong)]">
+                          Especificações opcionais ({optionalSpecFields.length})
+                        </p>
+                        <p className="text-[11px] text-[var(--muted)]">
+                          Dados complementares para detalhamento técnico e alertas extras
+                          {filledOptionalCount > 0 ? ` · ${filledOptionalCount} preenchido(s)` : ""}
+                        </p>
+                      </div>
+                      <button
+                        className="button button-secondary min-h-8 px-3 text-xs"
+                        onClick={() => setShowOptionalSpecs((current) => !current)}
+                        type="button"
+                      >
+                        {showOptionalSpecs ? "Ocultar opcionais" : "Mostrar opcionais"}
+                      </button>
+                    </div>
+                    <div
+                      className={
+                        showOptionalSpecs
+                          ? "mt-4 grid grid-cols-1 gap-4 border-t border-[var(--line-soft)] pt-4 sm:grid-cols-2"
+                          : "hidden"
+                      }
+                    >
+                      {optionalSpecFields.map(renderFieldCard)}
+                    </div>
                   </div>
-                );
-              })}
-          </div>
+                ) : null}
+              </>
+            );
+          })()}
         </section>
 
         <section className="border-t border-[var(--line-soft)] pt-6">

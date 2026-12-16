@@ -175,7 +175,7 @@ export const specFields: Record<ComponentCategory, SpecField[]> = {
     { key: "generation", label: "Geração de processador", type: "text", required: true, hint: "Preenchida automaticamente pelo socket selecionado" },
     { key: "cores", label: "Núcleos", type: "number", required: true, min: 1 },
     { key: "threads", label: "Threads", type: "number", required: true, min: 1 },
-    { key: "baseClockMhz", label: "Clock Base", type: "number", unit: "MHz" },
+    { key: "baseClockMhz", label: "Clock base", type: "number", unit: "MHz" },
     { key: "boostClockMhz", label: "Clock boost", type: "number", unit: "MHz" },
     { key: "tdpW", label: "TDP", type: "number", unit: "W" },
     { key: "integratedGraphics", label: "Gráficos integrados", type: "boolean", required: true },
@@ -189,22 +189,22 @@ export const specFields: Record<ComponentCategory, SpecField[]> = {
     { key: "memoryType", label: "Tipo de memória", type: "text", required: true },
     { key: "memorySlots", label: "Slots de memória", type: "number", required: true, min: 1 },
     { key: "maxMemoryGb", label: "Memória máxima", type: "number", unit: "GB", required: true, min: 1 },
-    { key: "supportedMemoryFrequenciesMhz", label: "Frequência Máxima", type: "number-list", unit: "MHz", required: true },
+    { key: "supportedMemoryFrequenciesMhz", label: "Frequência máxima de memória", type: "number-list", unit: "MHz", required: true },
     { key: "storageInterfaces", label: "Interfaces de armazenamento", type: "text-list", required: true },
     { key: "pcieSlots", label: "Slots PCIe", type: "number", required: true, min: 1 },
     { key: "pcieVersion", label: "Versão do PCIe", type: "text" },
     { key: "chipset", label: "Chipset", type: "text" },
   ],
   RAM: [
-    { key: "memoryType", label: "Slot", type: "text", required: true },
-    { key: "capacityGb", label: "Capacidade (GB)", type: "number", required: true, min: 1 },
+    { key: "memoryType", label: "Tipo de memória", type: "text", required: true },
+    { key: "capacityGb", label: "Capacidade", type: "number", unit: "GB", required: true, min: 1 },
     { key: "frequencyMhz", label: "Frequência", type: "number", unit: "MHz", required: true, min: 1 },
     { key: "formFactor", label: "Formato", type: "text", required: true },
     { key: "ecc", label: "ECC", type: "boolean" },
   ],
   GPU: [
-    { key: "chipBrand", label: "Marca do Chip", type: "text", required: true },
-    { key: "vramGb", label: "VRAM (GB)", type: "number", unit: "GB", required: true, min: 1 },
+    { key: "chipBrand", label: "Marca do chip", type: "text", required: true },
+    { key: "vramGb", label: "VRAM", type: "number", unit: "GB", required: true, min: 1 },
     { key: "recommendedPsuW", label: "Fonte recomendada", type: "number", unit: "W", required: true, min: 1 },
     { key: "pcieVersion", label: "Versão PCIe", type: "text" },
   ],
@@ -226,7 +226,7 @@ export const specFields: Record<ComponentCategory, SpecField[]> = {
     { key: "psuFormFactors", label: "Formatos de fonte", type: "text-list", required: true, hint: "Selecione todos os formatos compatíveis" },
   ],
   CPU_COOLER: [
-    { key: "socketBase", label: "Socket Base", type: "text", required: true },
+    { key: "socketBase", label: "Socket base", type: "text", required: true },
     { key: "socketAdapter", label: "Adaptador", type: "boolean", required: true },
     { key: "adapterSockets", label: "Sockets adaptáveis", type: "text-list", required: true },
     { key: "coolerType", label: "Tipo", type: "text", required: true },
@@ -235,7 +235,7 @@ export const specFields: Record<ComponentCategory, SpecField[]> = {
 
 export const specChoices: Partial<Record<ComponentCategory, Record<string, readonly string[]>>> = {
   CPU: {
-    memoryTypes: ["DDR3", "DDR3L", "DDR4", "DDR5", "LPDDR4", "LPDDR4X", "LPDDR5", "LPDDR5X"],
+    memoryTypes: ["DDR2", "DDR3", "DDR3L", "DDR4", "DDR5"],
     maxMemoryFrequencyMhz: ["800", "1066", "1333", "1600", "1866", "2133", "2400", "2666", "2933", "3000", "3200", "3600", "4000", "4266", "4800", "5200", "5600", "6000", "6400", "7200", "7600", "8000", "8400"],
   },
   MOTHERBOARD: {
@@ -248,7 +248,7 @@ export const specChoices: Partial<Record<ComponentCategory, Record<string, reado
     storageInterfaces: ["SATA", "SATA III", "M.2 SATA", "M.2 NVMe", "PCIe 3.0 x4", "PCIe 4.0 x4", "PCIe 5.0 x4"],
   },
   RAM: {
-    memoryType: ["DDR2", "DDR3", "DDR3L", "DDR4", "DDR5", "LPDDR4", "LPDDR4X", "LPDDR5", "LPDDR5X"],
+    memoryType: ["DDR2", "DDR3", "DDR3L", "DDR4", "DDR5"],
     frequencyMhz: ["800", "1066", "1333", "1600", "1866", "2133", "2400", "2666", "2933", "3000", "3200", "3600", "4000", "4266", "4800", "5200", "5600", "6000", "6400", "7200", "7600", "8000", "8400"],
     formFactor: ["DIMM", "SO-DIMM", "CAMM2"],
   },
@@ -259,7 +259,7 @@ export const specChoices: Partial<Record<ComponentCategory, Record<string, reado
     recommendedPsuW: ["300", "350", "400", "450", "500", "550", "600", "650", "700", "750", "800", "850", "900", "1000", "1200", "1300", "1500", "1600"],
   },
   STORAGE: {
-    interface: ["SATA", "SATA II", "SATA III", "M.2 SATA", "M.2 NVMe", "NVMe", "PCIe 3.0 x4", "PCIe 4.0 x4", "PCIe 5.0 x4", "USB"],
+    interface: ["SATA", "SATA II", "SATA III", "M.2 SATA", "M.2 NVMe", "NVMe", "PCIe 3.0 x4", "PCIe 4.0 x4", "PCIe 5.0 x4"],
     type: ["HD", "SSD", "SSHD"],
     capacityGb: ["120", "128", "240", "250", "256", "320", "480", "500", "512", "750", "800", "960", "1000", "1024", "1500", "2000", "2048", "3000", "4000", "4096", "6000", "8000", "8192", "12000", "16000", "20000", "24000"],
   },
@@ -274,6 +274,21 @@ export const specChoices: Partial<Record<ComponentCategory, Record<string, reado
   },
   CPU_COOLER: {
     coolerType: ["Air cooler", "AIO liquid cooler", "Custom liquid cooling"],
+  },
+};
+
+export const specOptionLabels: Partial<Record<ComponentCategory, Record<string, Record<string, string>>>> = {
+  CASE: {
+    formFactorSupport: {
+      "Micro-ATX": "Micro-ATX (m-ATX)",
+    },
+  },
+  RAM: {
+    formFactor: {
+      DIMM: "DIMM (desktop)",
+      "SO-DIMM": "SO-DIMM (notebook / compacto)",
+      CAMM2: "CAMM2 (compacto)",
+    },
   },
 };
 

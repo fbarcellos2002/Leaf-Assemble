@@ -158,15 +158,48 @@ describe("processadores, memória e compatibilidade", () => {
     expect(tooLarge.status).toBe("incompatible");
   });
 
-  it("diferencia interfaces de armazenamento M.2 NVMe, M.2 SATA e SATA convencional", () => {
+  it("diferencia interfaces de armazenamento M.2 NVMe, PCIe x4, M.2 SATA e SATA convencional", () => {
     expect(storageInterfaceSupported("M.2 NVMe", ["NVMe"])).toBe(true);
+    expect(storageInterfaceSupported("M.2 NVMe", ["PCIe 4.0 x4"])).toBe(true);
+    expect(storageInterfaceSupported("PCIe 4.0 x4", ["M.2 NVMe"])).toBe(true);
     expect(storageInterfaceSupported("SATA III", ["SATA"])).toBe(true);
     expect(storageInterfaceSupported("M.2 SATA", ["SATA III"])).toBe(false);
     expect(storageInterfaceSupported("M.2 NVMe", ["SATA III"])).toBe(false);
+    expect(storageInterfaceSupported("PCIe 4.0 x4", ["M.2 SATA"])).toBe(false);
   });
 
-  it("valida potência da fonte frente à GPU recomendada", () => {
+  it("bloqueia memória SO-DIMM em placa-mãe desktop e avisa em placa compacta", () => {
+    const desktopBoard = {
+      id: "board-atx",
+      category: "MOTHERBOARD" as const,
+      manufacturer: "ASUS",
+      model: "B550",
+      specs: {
+        socket: "AM4",
+        formFactor: "ATX",
+        memoryType: "DDR4",
+        memorySlots: 4,
+        maxMemoryGb: 128,
+        supportedMemoryFrequenciesMhz: [3200],
+      },
+    };
+    const sodimm = {
+      id: "ram-so",
+      category: "RAM" as const,
+      manufacturer: "Kingston",
+      model: "SO-DIMM",
+      specs: { memoryType: "DDR4", capacityGb: 16, frequencyMhz: 3200, formFactor: "SO-DIMM" },
+    };
+
+    expect(evaluateCompatibility([desktopBoard, sodimm]).status).toBe("incompatible");
+
+    const itxBoard = { ...desktopBoard, id: "board-itx", specs: { ...desktopBoard.specs, formFactor: "Mini-ITX" } };
+    expect(evaluateCompatibility([itxBoard, sodimm]).status).toBe("warning");
+  });
+
+  it("valida potência da fonte frente à GPU recomendada mesmo sem TDP opcional na CPU", () => {
     const cpu = { id: "cpu", category: "CPU" as const, manufacturer: "AMD", model: "Ryzen", specs: { tdpW: 65 } };
+    const cpuWithoutTdp = { id: "cpu-no-tdp", category: "CPU" as const, manufacturer: "AMD", model: "Ryzen", specs: {} };
     const gpu = { id: "gpu", category: "GPU" as const, manufacturer: "MSI", model: "RTX", specs: { recommendedPsuW: 650 } };
 
     const low = evaluateCompatibility([cpu, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "500W", specs: { wattageW: 500 } }]);
@@ -177,6 +210,37 @@ describe("processadores, memória e compatibilidade", () => {
 
     const comfortable = evaluateCompatibility([cpu, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "850W", specs: { wattageW: 850 } }]);
     expect(comfortable.status).toBe("compatible");
+
+    const withoutCpuTdp = evaluateCompatibility([cpuWithoutTdp, gpu, { id: "psu", category: "PSU", manufacturer: "Corsair", model: "850W", specs: { wattageW: 850 } }]);
+    expect(withoutCpuTdp.status).toBe("compatible");
+  });
+
+  it("emite alerta quando GPU ou SSD usa geração PCIe superior à da placa-mãe e quando RAMs têm frequências diferentes", () => {
+    const board = {
+      id: "board",
+      category: "MOTHERBOARD" as const,
+      manufacturer: "MSI",
+      model: "B550",
+      specs: {
+        pcieSlots: 2,
+        pcieVersion: "PCIe 3.0",
+        storageInterfaces: ["PCIe 3.0 x4"],
+        memoryType: "DDR4",
+        memorySlots: 4,
+        maxMemoryGb: 64,
+        supportedMemoryFrequenciesMhz: [3600],
+      },
+    };
+    const gpu = { id: "gpu", category: "GPU" as const, manufacturer: "MSI", model: "RTX", specs: { pcieVersion: "PCIe 4.0" } };
+    const ssd = { id: "ssd", category: "STORAGE" as const, manufacturer: "WD", model: "SN850X", specs: { interface: "PCIe 4.0 x4" } };
+    const ram1 = { id: "ram-1", lotId: "lot-1", category: "RAM" as const, manufacturer: "Kingston", model: "8GB", specs: { memoryType: "DDR4", capacityGb: 8, frequencyMhz: 2666, formFactor: "DIMM" } };
+    const ram2 = { id: "ram-2", lotId: "lot-1", category: "RAM" as const, manufacturer: "Kingston", model: "8GB", specs: { memoryType: "DDR4", capacityGb: 8, frequencyMhz: 3200, formFactor: "DIMM" } };
+
+    expect(evaluateCompatibility([board, gpu]).status).toBe("warning");
+    expect(evaluateCompatibility([board, ssd]).status).toBe("warning");
+    const mixedRam = evaluateCompatibility([board, ram1, ram2]);
+    expect(mixedRam.status).toBe("warning");
+    expect(mixedRam.checks.some((check) => check.reason.includes("menor frequência"))).toBe(true);
   });
 });
 

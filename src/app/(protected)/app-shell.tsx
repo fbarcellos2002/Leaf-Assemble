@@ -31,7 +31,7 @@ const workspaceNavigation: NavItem[] = [
 const operationsNavigation: NavItem[] = [
   { href: "/estoque", label: "Estoque", icon: "box" },
   { href: "/builds", label: "Montar", icon: "wrench" },
-  { href: "/what-can-i-build", label: "Planejar builds", icon: "compass" },
+  { href: "/what-can-i-build", label: "O que posso montar", icon: "compass" },
 ];
 
 const preferencesChangedEvent = "leaf-preferences-change";
@@ -69,7 +69,7 @@ function resolveSectionTitle(pathname: string) {
   if (pathname.startsWith("/builds/new")) return "Nova montagem";
   if (pathname.startsWith("/builds/")) return "Montagem";
   if (pathname.startsWith("/builds")) return "Montar";
-  if (pathname.startsWith("/what-can-i-build")) return "Planejar builds";
+  if (pathname.startsWith("/what-can-i-build")) return "O que posso montar";
   if (pathname.startsWith("/usuarios")) return "Usuários";
   if (pathname.startsWith("/auditoria")) return "Auditoria";
   return "Leaf Assemble";
@@ -167,6 +167,7 @@ export function AppShell({ authUserId, name, role, children }: Props) {
           <BrandLogo
             className={collapsed ? "lg:hidden" : ""}
             href="/dashboard"
+            inverse
             onClick={() => setMobileOpen(false)}
           />
           {collapsed ? (
@@ -174,13 +175,16 @@ export function AppShell({ authUserId, name, role, children }: Props) {
               className="hidden lg:inline-flex"
               compact
               href="/dashboard"
+              inverse
               onClick={() => setMobileOpen(false)}
             />
           ) : null}
-          <span className={`sidebar-version-badge ${collapsed ? "lg:hidden" : ""}`}>PC</span>
+          <span className={`sidebar-version-badge ${collapsed ? "lg:hidden" : ""}`}>
+            v{appVersion}
+          </span>
           <button
             aria-label="Fechar menu"
-            className="icon-button lg:hidden"
+            className="rounded-lg p-1.5 text-[var(--sidebar-ink-soft)] hover:bg-[var(--sidebar-hover)] lg:hidden"
             onClick={() => setMobileOpen(false)}
             type="button"
           >
@@ -188,26 +192,18 @@ export function AppShell({ authUserId, name, role, children }: Props) {
           </button>
         </div>
 
-        <section
-          aria-label="Ambiente de trabalho Leaf Assemble"
-          className={`organization-card ${collapsed ? "lg:hidden" : ""}`}
-        >
-          <span className="organization-symbol">L</span>
-          <span className="organization-copy">
-            <strong>Leaf Consultoria</strong>
-            <small>Inventário e Montagem</small>
-          </span>
-        </section>
-        {collapsed ? <div className="hidden h-3 shrink-0 lg:block" /> : null}
-
         <nav aria-label="Navegação principal" className="sidebar-nav">
-          <p className={`nav-caption ${collapsed ? "lg:hidden" : ""}`}>ESPAÇO DE TRABALHO</p>
+          <p className={`nav-caption ${collapsed ? "lg:hidden" : ""}`}>INÍCIO</p>
           {workspaceNavigation.map(renderNavLink)}
 
-          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>OPERAÇÃO</p>
+          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>
+            ESTOQUE E MONTAGEM
+          </p>
           {operationsNavigation.map(renderNavLink)}
 
-          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>ADMINISTRAÇÃO</p>
+          <p className={`nav-caption nav-caption-spaced ${collapsed ? "lg:hidden" : ""}`}>
+            ADMINISTRAÇÃO
+          </p>
           {adminNavigation.map(renderNavLink)}
         </nav>
 
@@ -225,15 +221,26 @@ export function AppShell({ authUserId, name, role, children }: Props) {
               {theme === "dark" ? "Tema claro" : "Tema escuro"}
             </span>
           </button>
+
+          <div className="sidebar-user-card">
+            <span aria-hidden="true" className="sidebar-user-avatar">
+              {getInitials(name)}
+            </span>
+            <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
+              <p className="truncate text-xs font-semibold text-[var(--sidebar-ink)]">{name}</p>
+              <p className="text-[11px] text-[var(--sidebar-muted)]">{roleLabel}</p>
+            </div>
+            <form action={signOut} className={collapsed ? "lg:hidden" : ""}>
+              <button className="sidebar-logout-btn" type="submit">
+                Sair
+              </button>
+            </form>
+          </div>
+
           <div className={`sidebar-footer ${collapsed ? "lg:hidden" : ""}`}>
             <span>Leaf Assemble</span>
             <span>v{appVersion}</span>
           </div>
-          {collapsed ? (
-            <div className="hidden text-center text-[10px] text-[var(--muted)] tabular-nums lg:block">
-              v{appVersion}
-            </div>
-          ) : null}
         </div>
       </aside>
 
@@ -265,7 +272,12 @@ export function AppShell({ authUserId, name, role, children }: Props) {
           </div>
 
           <div className="topbar-actions">
-            <Link aria-label="Pesquisar no estoque" className="icon-button" href="/estoque" title="Consultar estoque">
+            <Link
+              aria-label="Pesquisar no estoque"
+              className="icon-button"
+              href="/estoque"
+              title="Consultar estoque"
+            >
               <Icon name="search" size={18} />
             </Link>
             <details className="account-menu">

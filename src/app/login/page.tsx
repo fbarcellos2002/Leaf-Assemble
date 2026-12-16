@@ -32,14 +32,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main className="login-page">
       <ClearSessionActivity />
       <section aria-labelledby="login-title" className="login-card">
-        <BrandLogo className="login-brand" />
-        <div>
+        <div className="flex flex-col items-center text-center">
+          <BrandLogo className="login-brand !mb-5" />
           <p className="eyebrow">INVENTÁRIO E MONTAGEM DE PCS</p>
           <h1 id="login-title" className="page-title">
-            Acesse sua conta
+            Entrar na sua conta
           </h1>
           <p className="page-description">
-            Entre com suas credenciais para gerenciar o estoque e planejar montagens.
+            Acesse com seu e-mail e senha para gerenciar o estoque e montar workstations.
           </p>
         </div>
 

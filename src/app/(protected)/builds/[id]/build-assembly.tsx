@@ -35,7 +35,30 @@ type Props = {
   initialSlot?: string;
 };
 
-type Point = { x: number; y: number; width?: number };
+type GroupKey =
+  | "case"
+  | "cpu"
+  | "gpu"
+  | "psu"
+  | "cpu_cooler"
+  | "ram"
+  | "motherboard"
+  | "storage";
+
+type GunsmithNode = {
+  key: GroupKey;
+  side: "left" | "right";
+  rowY: number;
+  title: string;
+  shortTitle: string;
+  slots: AssemblySlot[];
+  installedCount: number;
+  totalCount: number;
+  selectable: boolean;
+  active: boolean;
+  summary: string;
+  primarySlot: string;
+};
 
 const statusLabels: Record<string, string> = {
   compatible: "Compatível",
@@ -44,63 +67,37 @@ const statusLabels: Record<string, string> = {
   unknown: "Dados insuficientes",
 };
 
+const statusPillClasses: Record<string, string> = {
+  compatible: "status-success",
+  warning: "status-warning",
+  incompatible: "status-danger",
+  unknown: "status-neutral",
+};
+
 const boardDimensions: Record<string, { width: number; height: number }> = {
-  "XL-ATX": { width: 390, height: 414 },
-  "E-ATX": { width: 370, height: 400 },
-  ATX: { width: 350, height: 380 },
-  "m-ATX": { width: 310, height: 340 },
-  "Mini-DTX": { width: 280, height: 315 },
-  "Mini-ITX": { width: 258, height: 290 },
+  "XL-ATX": { width: 344, height: 356 },
+  "E-ATX": { width: 332, height: 348 },
+  ATX: { width: 314, height: 338 },
+  "m-ATX": { width: 284, height: 298 },
+  "Mini-DTX": { width: 256, height: 274 },
+  "Mini-ITX": { width: 234, height: 244 },
 };
 
 function getBoardGeometry(formFactor?: string) {
   const size = boardDimensions[formFactor ?? "ATX"] ?? boardDimensions.ATX;
-  return { ...size, x: 457 - size.width / 2, y: 115 + (380 - size.height) * 0.28 };
+  // Real PCs anchor motherboards to the top-left rear I/O shield mount.
+  return { ...size, x: 358, y: 116 };
 }
 
-function getSlotPoint(slot: AssemblySlot, slots: AssemblySlot[], formFactor?: string): Point {
-  const board = getBoardGeometry(formFactor);
-  const slotIndex = Number(slot.slot.match(/-(\d+)$/)?.[1] ?? 1) - 1;
-  if (slot.slot === "motherboard") return { x: board.x + 6, y: board.y + 8, width: 150 };
-  if (slot.slot === "cpu") {
-    return { x: board.x + board.width * 0.28, y: board.y + board.height * 0.22, width: 95 };
-  }
-  if (slot.slot === "cpu_cooler") {
-    return { x: board.x + board.width * 0.28, y: board.y + board.height * 0.32, width: 108 };
-  }
-  if (slot.slot.startsWith("ram-")) {
-    return {
-      x: board.x + board.width * 0.69 + slotIndex * 18,
-      y: board.y + board.height * 0.18,
-      width: 78,
-    };
-  }
-  if (slot.slot.startsWith("gpu-")) {
-    return {
-      x: board.x + board.width * 0.2,
-      y: board.y + board.height * 0.69 + slotIndex * 20,
-      width: 100,
-    };
-  }
-  if (slot.category === "STORAGE") {
-    const sata = (slot.interface ?? "").toLocaleLowerCase("pt-BR").includes("sata");
-    const similarSlots = slots.filter(
-      (candidate) =>
-        candidate.category === "STORAGE" &&
-        (candidate.interface ?? "").toLocaleLowerCase("pt-BR").includes("sata") === sata,
-    );
-    const index = Math.max(0, similarSlots.findIndex((candidate) => candidate.slot === slot.slot));
-    return sata
-      ? { x: board.x + board.width * 0.75, y: board.y + board.height * 0.57 + index * 19, width: 80 }
-      : {
-          x: board.x + board.width * 0.37,
-          y: board.y + board.height * 0.43 + index * 23,
-          width: 96,
-        };
-  }
-  if (slot.slot === "psu") return { x: 128, y: 491, width: 116 };
-  if (slot.slot === "case") return { x: 753, y: 554, width: 112 };
-  return { x: 756, y: 96, width: 110 };
+function slotToGroup(slot: AssemblySlot): GroupKey {
+  if (slot.slot === "case") return "case";
+  if (slot.slot === "cpu") return "cpu";
+  if (slot.slot === "cpu_cooler") return "cpu_cooler";
+  if (slot.slot === "motherboard") return "motherboard";
+  if (slot.slot === "psu") return "psu";
+  if (slot.slot.startsWith("ram-")) return "ram";
+  if (slot.slot.startsWith("gpu-")) return "gpu";
+  return "storage";
 }
 
 function ReserveButton({ disabled }: { disabled: boolean }) {
@@ -116,373 +113,870 @@ function ReserveButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-function Fan({ x, y, radius, active = false }: { x: number; y: number; radius: number; active?: boolean }) {
-  const blade = active ? "#7ed5aa" : "#5e7569";
+function ChassisFan({
+  x,
+  y,
+  radius,
+  active = false,
+}: {
+  x: number;
+  y: number;
+  radius: number;
+  active?: boolean;
+}) {
+  const blade = active ? "#7ed5aa" : "#4f685c";
   return (
     <g>
-      <circle cx={x} cy={y} r={radius} fill="#101a15" stroke={active ? "#57b387" : "#5e7569"} strokeWidth="4" />
-      <circle cx={x} cy={y} r={radius - 7} fill="#17261f" stroke="#2d4338" strokeWidth="2" />
+      <circle
+        cx={x}
+        cy={y}
+        fill="#0f1813"
+        r={radius}
+        stroke={active ? "#57b387" : "#465e52"}
+        strokeWidth="2.5"
+      />
+      <circle cx={x} cy={y} fill="#15231c" r={radius - 6} stroke="#283d32" strokeWidth="1.5" />
       {Array.from({ length: 7 }, (_, index) => (
         <path
           key={index}
-          d={`M${x} ${y - 4} C${x + radius * 0.48} ${y - radius * 0.56}, ${x + radius * 0.72} ${y - radius * 0.12}, ${x + radius * 0.48} ${y + 1} Q${x + 10} ${y + 5} ${x} ${y - 4}`}
+          d={`M${x} ${y - 3} C${x + radius * 0.44} ${y - radius * 0.54}, ${x + radius * 0.68} ${y - radius * 0.12}, ${x + radius * 0.44} ${y + 1} Q${x + 8} ${y + 4} ${x} ${y - 3}`}
           fill={blade}
-          opacity={index % 2 ? ".65" : ".38"}
+          opacity={index % 2 ? ".56" : ".32"}
           transform={`rotate(${index * 51.4} ${x} ${y})`}
         />
       ))}
-      <circle cx={x} cy={y} r="7" fill="#b7cabf" />
-      <circle cx={x} cy={y} r="3" fill="#4a9872" />
+      <circle cx={x} cy={y} fill="#a8bfb2" r="5" />
+      <circle cx={x} cy={y} fill={active ? "#58b689" : "#6c8477"} r="2.2" />
     </g>
   );
 }
 
-function CaseIllustration({
+function LeaderLine({
+  points,
+  anchorX,
+  anchorY,
+  state,
+}: {
+  points: string;
+  anchorX: number;
+  anchorY: number;
+  state: "selected" | "installed" | "free" | "locked";
+}) {
+  const stroke =
+    state === "selected"
+      ? "#e8bf6f"
+      : state === "installed"
+        ? "#67c797"
+        : state === "free"
+          ? "#8fa99b"
+          : "#465c50";
+  const width = state === "selected" ? 2.5 : state === "installed" ? 1.8 : 1.4;
+  return (
+    <g className="pointer-events-none">
+      <polyline
+        fill="none"
+        points={points}
+        stroke={stroke}
+        strokeDasharray={state === "locked" ? "4 4" : undefined}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={state === "locked" ? 0.5 : 0.92}
+        strokeWidth={width}
+      />
+      <circle
+        cx={anchorX}
+        cy={anchorY}
+        fill={state === "selected" ? "#e8bf6f" : state === "installed" ? "#67c797" : "#182720"}
+        r={state === "selected" ? 5.5 : 4.2}
+        stroke={stroke}
+        strokeWidth="2"
+      />
+    </g>
+  );
+}
+
+function GunsmithCard({
+  node,
+  onSelect,
+}: {
+  node: GunsmithNode;
+  onSelect: (slot: string) => void;
+}) {
+  const installed = node.installedCount > 0;
+  const full = node.totalCount > 0 && node.installedCount >= node.totalCount;
+  const locked = !node.selectable && !installed;
+
+  return (
+    <button
+      aria-pressed={node.active}
+      className={`group flex w-full flex-col justify-between rounded-lg border px-2.5 py-2 text-left transition ${
+        node.active
+          ? "border-[#e8bf6f] bg-[#2a2a1d]/95 text-[#fff7e6] shadow-[0_0_0_2px_rgba(232,191,111,0.28)]"
+          : installed
+            ? "border-[#58b689]/75 bg-[#162d22]/95 text-[#edf7f1] hover:border-[#7fe0b0]"
+            : node.selectable
+              ? "border-[#4b6758] bg-[#15221c]/95 text-[#dcebe3] hover:border-[#82ce9e] hover:bg-[#1c2e25]"
+              : "border-[#2e4036] bg-[#111b16]/85 text-[#7f9789] opacity-70"
+      } disabled:cursor-not-allowed`}
+      disabled={locked}
+      onClick={() => onSelect(node.primarySlot)}
+      title={`${node.title} — ${node.summary}`}
+      type="button"
+    >
+      <span className="flex items-center justify-between gap-1.5">
+        <span className="truncate text-[10px] font-extrabold tracking-[0.08em] uppercase">
+          {node.shortTitle}
+        </span>
+        <span
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold tabular-nums ${
+            node.active
+              ? "bg-[#e8bf6f] text-[#1a1d14]"
+              : full
+                ? "bg-[#356d51] text-[#e7f8ef]"
+                : installed
+                  ? "bg-[#29543e] text-[#b4ebd0]"
+                  : node.selectable
+                    ? "bg-[#24382d] text-[#a7c2b3]"
+                    : "bg-[#1a2620] text-[#6d8376]"
+          }`}
+        >
+          {node.totalCount > 1
+            ? `${node.installedCount}/${node.totalCount}`
+            : installed
+              ? "OK"
+              : node.selectable
+                ? "LIVRE"
+                : "BLQ"}
+        </span>
+      </span>
+      <span className="mt-1 block truncate text-[10px] opacity-80">{node.summary}</span>
+    </button>
+  );
+}
+
+function BlueprintSvg({
   slots,
   selectedSlot,
+  activeGroup,
+  nodes,
   motherboardFormFactor,
   motherboardMemoryType,
   installedBySlot,
-  onSelect,
-}: Pick<Props, "slots" | "motherboardFormFactor" | "motherboardMemoryType"> & {
+  onSelectSlot,
+  compactView,
+}: {
+  slots: AssemblySlot[];
   selectedSlot: string;
+  activeGroup: GroupKey;
+  nodes: Record<GroupKey, GunsmithNode>;
+  motherboardFormFactor?: string;
+  motherboardMemoryType?: string;
   installedBySlot: Record<string, InstalledPart>;
-  onSelect: (slot: string) => void;
+  onSelectSlot: (slot: string) => void;
+  compactView: boolean;
 }) {
   const board = getBoardGeometry(motherboardFormFactor);
   const memorySlots = slots.filter((slot) => slot.slot.startsWith("ram-"));
   const pcieSlots = slots.filter((slot) => slot.slot.startsWith("gpu-"));
   const storageSlots = slots.filter((slot) => slot.category === "STORAGE");
-  const m2Slots = storageSlots.filter(
-    (slot) => !(slot.interface ?? "").toLocaleLowerCase("pt-BR").includes("sata"),
-  );
-  const sataSlots = storageSlots.filter((slot) =>
-    (slot.interface ?? "").toLocaleLowerCase("pt-BR").includes("sata"),
-  );
+  const isM2Storage = (iface?: string) => {
+    const lower = (iface ?? "").toLocaleLowerCase("pt-BR");
+    return lower.includes("m.2") || lower.includes("nvme") || lower.includes("pcie");
+  };
+  const m2Slots = storageSlots.filter((slot) => isM2Storage(slot.interface));
+  const sataSlots = storageSlots.filter((slot) => !isM2Storage(slot.interface));
+
+  const installedBoard = installedBySlot.motherboard;
+  const installedCpu = installedBySlot.cpu;
   const installedCase = installedBySlot.case;
   const installedPsu = installedBySlot.psu;
   const installedCooler = installedBySlot.cpu_cooler;
-  const installedGpu = Object.entries(installedBySlot).some(
-    ([key, part]) => key.startsWith("gpu-") && part.category === "GPU",
-  );
+  const coolerTypeText = String(installedCooler?.specs.coolerType ?? "").toLocaleLowerCase("pt-BR");
+  const isLiquidCooler =
+    Boolean(installedCooler) &&
+    (coolerTypeText.includes("aio") || coolerTypeText.includes("liquid"));
+
   const installedRamCount = memorySlots.filter((slot) => installedBySlot[slot.slot]).length;
-  const caseBoardFormats = Array.isArray(installedCase?.specs.formFactorSupport)
-    ? installedCase.specs.formFactorSupport.join(" · ")
-    : "Gabinete não selecionado";
-  const casePsuFormats = Array.isArray(installedCase?.specs.psuFormFactors)
-    ? installedCase.specs.psuFormFactors.join(" · ")
-    : "—";
-  const overlaySlots: AssemblySlot[] = slots.filter(
-    (slot) => slot.selectable || installedBySlot[slot.slot],
+  const installedSataCount = sataSlots.filter((slot) => installedBySlot[slot.slot]).length;
+  const visibleM2Slots = m2Slots.slice(0, 3);
+
+  // Anatomical coordinates on the motherboard
+  const cpuX = board.x + board.width * 0.25;
+  const cpuY = board.y + board.height * 0.16;
+  const cpuW = Math.min(82, board.width * 0.28);
+  const cpuH = Math.min(82, board.height * 0.25);
+  const cpuCx = cpuX + cpuW / 2;
+  const cpuCy = cpuY + cpuH / 2;
+
+  const dimmCount = Math.max(memorySlots.length, installedBoard ? 2 : 4);
+  const dimmSpacing = dimmCount > 4 ? 11 : 15;
+  const dimmWidth = dimmCount > 4 ? 7 : 10;
+  const dimmStartX = board.x + board.width - Math.max(18, dimmCount * dimmSpacing + 18);
+  const dimmY = board.y + board.height * 0.14;
+  const dimmH = board.height * 0.44;
+  const dimmRightX = dimmStartX + Math.max(0, dimmCount - 1) * dimmSpacing + dimmWidth;
+  const dimmCenterY = dimmY + dimmH * 0.42;
+
+  const m2StartY = board.y + board.height * 0.47;
+  const m2RowGap = visibleM2Slots.length >= 3 ? 15 : 18;
+  const pcieStartY = board.y + board.height * 0.65;
+  const pcieRowGap = pcieSlots.length > 4 ? 15 : 21;
+
+  const firstActivePcieIndex = Math.max(
+    0,
+    pcieSlots.findIndex((slot) => slot.slot === selectedSlot),
   );
-  const isInstalled = (slot: AssemblySlot) => Boolean(installedBySlot[slot.slot]);
-  const labelFor = (slot: AssemblySlot) => {
-    if (slot.slot.startsWith("gpu-")) return `PCIe ${slot.slot.split("-")[1]}`;
-    if (slot.category === "STORAGE") {
-      const index = Number(slot.slot.split("-")[1]);
-      const family = (slot.interface ?? "").toLocaleLowerCase("pt-BR").includes("sata")
-        ? "SATA"
-        : "M.2";
-      return `${family} ${index}`;
-    }
-    if (slot.slot.startsWith("ram-")) return `RAM ${slot.slot.split("-")[1]}`;
-    return slot.slot === "cpu_cooler" ? "Cooler" : slot.label;
+  const pcieAnchorY = pcieStartY + firstActivePcieIndex * pcieRowGap + 6;
+
+  // Keep right-rail anchors monotonically ordered (Cooler < RAM < Motherboard < Storage) so leader lines never cross
+  const boardAnchorY = board.y + board.height * 0.62;
+  const storageOnCage = sataSlots.length > 0 || storageSlots.length === 0;
+  const storageAnchorX = storageOnCage ? 736 : board.x + board.width;
+  const storageAnchorY = storageOnCage ? 545 : board.y + board.height - 34;
+
+  const nodeState = (key: GroupKey): "selected" | "installed" | "free" | "locked" => {
+    const node = nodes[key];
+    if (node.active) return "selected";
+    if (node.installedCount > 0) return "installed";
+    if (node.selectable) return "free";
+    return "locked";
   };
 
   return (
-    <div className="relative aspect-[900/640] w-full overflow-hidden rounded-2xl border border-[#354b40] bg-[radial-gradient(ellipse_at_48%_44%,#273c32_0%,#17241e_58%,#101814_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,.1),0_18px_40px_rgba(8,18,13,.32)]">
-      <svg aria-hidden="true" className="absolute inset-0 h-full w-full" fill="none" viewBox="0 0 900 640">
-        <defs>
-          <linearGradient id="chassis" x1="97" x2="790" y1="44" y2="605" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#859a8e" />
-            <stop offset=".18" stopColor="#2e4137" />
-            <stop offset="1" stopColor="#141e19" />
-          </linearGradient>
-          <linearGradient id="tempered-glass" x1="160" x2="720" y1="58" y2="548" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#c9ecd9" stopOpacity=".18" />
-            <stop offset=".42" stopColor="#5b826d" stopOpacity=".12" />
-            <stop offset="1" stopColor="#0d1712" stopOpacity=".54" />
-          </linearGradient>
-          <linearGradient id="motherboard-pcb" x1={board.x} x2={board.x + board.width} y1={board.y} y2={board.y + board.height} gradientUnits="userSpaceOnUse">
-            <stop stopColor="#2d4338" />
-            <stop offset="1" stopColor="#1a2921" />
-          </linearGradient>
-          <linearGradient id="gpu-metal" x1="300" x2="680" y1="400" y2="510" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#9fb3a7" />
-            <stop offset=".5" stopColor="#4f695b" />
-            <stop offset="1" stopColor="#26362e" />
-          </linearGradient>
-          <filter id="soft-shadow" height="150%" width="140%" x="-20%" y="-20%">
-            <feDropShadow dx="0" dy="14" floodColor="#040b07" floodOpacity=".52" stdDeviation="13" />
-          </filter>
-        </defs>
+    <svg
+      aria-label="Diagrama 2D interativo do computador"
+      className="block h-full w-full select-none"
+      fill="none"
+      role="img"
+      viewBox={compactView ? "250 32 620 600" : "0 0 1120 660"}
+    >
+      <defs>
+        <pattern height="24" id="gunsmith-grid" patternUnits="userSpaceOnUse" width="24">
+          <path d="M24 0H0V24" fill="none" stroke="#6fa68a" strokeOpacity=".08" strokeWidth="1" />
+        </pattern>
+        <linearGradient id="chassis-metal" x1="262" x2="858" y1="44" y2="616" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#2f4338" />
+          <stop offset=".5" stopColor="#1b2922" />
+          <stop offset="1" stopColor="#111a15" />
+        </linearGradient>
+        <linearGradient id="pcb-fill" x1={board.x} x2={board.x + board.width} y1={board.y} y2={board.y + board.height} gradientUnits="userSpaceOnUse">
+          <stop stopColor="#263b30" />
+          <stop offset="1" stopColor="#16241d" />
+        </linearGradient>
+        <linearGradient id="gpu-shroud" x1="360" x2="660" y1="360" y2="430" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#617d6e" />
+          <stop offset=".5" stopColor="#354b40" />
+          <stop offset="1" stopColor="#1e2d26" />
+        </linearGradient>
+      </defs>
 
-        <path d="M112 43 740 35 807 83v470l-50 53H123l-44-43V88l33-45Z" fill="url(#chassis)" filter="url(#soft-shadow)" stroke="#b3c7bc" strokeOpacity=".68" strokeWidth="5" />
-        <path d="m138 70 584-7 38 27v414l-39 45H143l-33-35V102l28-32Z" fill="url(#tempered-glass)" stroke="#c7dad0" strokeOpacity=".62" strokeWidth="3" />
-        <path d="M113 502h642v45l-45 42H125l-40-39v-48Z" fill="#101915" fillOpacity=".9" stroke="#5d7468" strokeWidth="3" />
-        <path d="M82 88h28v411H82m679-408h46v414h-46" stroke="#a6bab0" strokeOpacity=".45" strokeWidth="5" />
-        <path d="M163 601h90m392 0h90" stroke="#92a89c" strokeLinecap="round" strokeWidth="12" />
-        <path d="M130 75h580" stroke="#e8f5ee" strokeOpacity=".5" strokeWidth="3" />
-        <circle cx="766" cy="91" fill="#e5f2eb" r="5" />
-        <circle cx="766" cy="117" fill="#58b689" r="5" />
-        <text fill="#e2efe8" fontSize="11" fontWeight="700" letterSpacing="1.4" x="784" y="99">
-          AIRFLOW
-        </text>
+      {/* Subtle Arena-Breakout-style blueprint grid */}
+      <rect fill="url(#gunsmith-grid)" height="660" width="1120" x="0" y="0" />
 
-        <Fan active radius={45} x={785} y={203} />
-        <Fan active radius={45} x={785} y={316} />
-        <Fan active radius={45} x={785} y={429} />
-        <Fan radius={34} x={159} y={139} />
-
+      {/* CHASSIS OUTER SHELL */}
+      <g
+        className="cursor-pointer"
+        onClick={() => {
+          if (nodes.case.selectable || nodes.case.installedCount > 0) onSelectSlot("case");
+        }}
+      >
         <rect
-          fill="#15221c"
-          height={board.height + 24}
-          rx="13"
-          stroke={selectedSlot === "motherboard" ? "#e5be75" : "#7e9689"}
-          strokeWidth={selectedSlot === "motherboard" ? "5" : "3"}
-          width={board.width + 24}
-          x={board.x - 12}
-          y={board.y - 12}
+          fill="url(#chassis-metal)"
+          height="560"
+          rx="18"
+          stroke={
+            activeGroup === "case"
+              ? "#e8bf6f"
+              : installedCase
+                ? "#5ab88a"
+                : "#516b5d"
+          }
+          strokeDasharray={installedCase ? undefined : "8 6"}
+          strokeWidth={activeGroup === "case" ? 3.5 : 2.5}
+          width="588"
+          x="266"
+          y="48"
         />
+        {/* Tempered glass interior chamber */}
         <rect
-          fill="url(#motherboard-pcb)"
+          fill="#0f1813"
+          fillOpacity=".76"
+          height="422"
+          rx="11"
+          stroke="#354b40"
+          strokeWidth="1.5"
+          width="552"
+          x="284"
+          y="66"
+        />
+        {/* Lower PSU & drive shroud */}
+        <rect
+          fill="#111b16"
+          height="98"
+          rx="10"
+          stroke="#3b5246"
+          strokeWidth="1.8"
+          width="552"
+          x="284"
+          y="496"
+        />
+        {/* Top mesh / radiator bay */}
+        <rect
+          fill="#131f19"
+          height="24"
+          rx="6"
+          stroke="#2d4237"
+          strokeWidth="1.2"
+          width="390"
+          x="354"
+          y="72"
+        />
+        {/* Case feet */}
+        <rect fill="#42584c" height="10" rx="4" width="66" x="306" y="608" />
+        <rect fill="#42584c" height="10" rx="4" width="66" x="748" y="608" />
+
+        {/* Rear exhaust + 3 front intake fans */}
+        <ChassisFan active={Boolean(installedCase)} radius={32} x={318} y={162} />
+        <ChassisFan active={Boolean(installedCase)} radius={38} x={798} y={178} />
+        <ChassisFan active={Boolean(installedCase)} radius={38} x={798} y={282} />
+        <ChassisFan active={Boolean(installedCase)} radius={38} x={798} y={386} />
+      </g>
+
+      {/* REAR PCIe BRACKET SLOTS ON CHASSIS */}
+      {Array.from({ length: 6 }, (_, index) => (
+        <rect
+          key={index}
+          fill="#22332a"
+          height="7"
+          rx="2"
+          stroke="#486154"
+          strokeWidth="1"
+          width="14"
+          x="270"
+          y={336 + index * 20}
+        />
+      ))}
+
+      {/* MOTHERBOARD PCB */}
+      <g
+        className="cursor-pointer"
+        onClick={() => onSelectSlot("motherboard")}
+      >
+        <rect
+          fill={installedBoard ? "url(#pcb-fill)" : "#131e18"}
           height={board.height}
-          rx="9"
-          stroke="#7c9889"
-          strokeWidth="2"
+          rx="10"
+          stroke={
+            activeGroup === "motherboard"
+              ? "#e8bf6f"
+              : installedBoard
+                ? "#5ab88a"
+                : "#5d7a6a"
+          }
+          strokeDasharray={installedBoard ? undefined : "7 5"}
+          strokeWidth={activeGroup === "motherboard" ? 3 : 2}
           width={board.width}
           x={board.x}
           y={board.y}
         />
-        <path
-          d={`M${board.x + 16} ${board.y + 22}h${board.width - 32}v${board.height - 44}h-${board.width - 32}z`}
-          stroke="#98b5a6"
-          strokeOpacity=".22"
-          strokeWidth="2"
-        />
+
+        {/* Mounting standoffs */}
         {[
-          [board.x + 13, board.y + 13],
-          [board.x + board.width - 13, board.y + 13],
-          [board.x + 13, board.y + board.height - 13],
-          [board.x + board.width - 13, board.y + board.height - 13],
-        ].map(([x, y], index) => (
-          <circle key={index} cx={x} cy={y} fill="#cde0d6" r="5" stroke="#476154" strokeWidth="2" />
+          [board.x + 12, board.y + 12],
+          [board.x + board.width - 12, board.y + 12],
+          [board.x + 12, board.y + board.height - 12],
+          [board.x + board.width - 12, board.y + board.height - 12],
+        ].map(([sx, sy], idx) => (
+          <circle key={idx} cx={sx} cy={sy} fill="#9eb5a8" r="3.5" stroke="#364e41" strokeWidth="1.5" />
         ))}
 
-        <rect fill="#16231c" height={board.height * 0.33} rx="4" stroke="#859d90" strokeWidth="2" width="31" x={board.x - 2} y={board.y + 28} />
-        {Array.from({ length: 5 }, (_, index) => (
-          <path key={index} d={`M${board.x + 4} ${board.y + 42 + index * 18}h18`} stroke="#d9ae5b" strokeLinecap="round" strokeWidth="4" />
-        ))}
-        <rect fill="#476154" height="27" rx="5" stroke="#93ab9e" strokeWidth="2" width={board.width * 0.42} x={board.x + board.width * 0.23} y={board.y + 26} />
-        <path d={`M${board.x + board.width * 0.25} ${board.y + 34}h${board.width * 0.38}`} stroke="#d9ae5b" strokeDasharray="6 5" strokeOpacity=".75" strokeWidth="3" />
+        {/* Rear I/O metallic cover + top VRM heatsink */}
+        <rect
+          fill="#1b2b23"
+          height={board.height * 0.3}
+          rx="4"
+          stroke="#5c7869"
+          strokeWidth="1.5"
+          width="26"
+          x={board.x - 4}
+          y={board.y + 20}
+        />
+        <rect
+          fill="#2c4337"
+          height="18"
+          rx="4"
+          stroke="#5f7c6d"
+          strokeWidth="1.2"
+          width={board.width * 0.38}
+          x={board.x + board.width * 0.2}
+          y={board.y + 12}
+        />
 
-        <rect fill="#111d17" height={board.height * 0.26} rx="9" stroke="#a2b8ac" strokeWidth="3" width={board.width * 0.32} x={board.x + board.width * 0.25} y={board.y + board.height * 0.18} />
-        <rect fill="#577163" height={board.height * 0.26 - 24} rx="5" stroke="#cbddd3" strokeWidth="2" width={board.width * 0.32 - 24} x={board.x + board.width * 0.25 + 12} y={board.y + board.height * 0.18 + 12} />
-        <text fill="#f0f6f2" fontSize="13" fontWeight="800" letterSpacing="2" textAnchor="middle" x={board.x + board.width * 0.41} y={board.y + board.height * 0.325}>
+        {/* Chipset heatsink (bottom-right of PCB) */}
+        <rect
+          fill="#22362c"
+          height="42"
+          rx="6"
+          stroke="#577565"
+          strokeWidth="1.4"
+          width="48"
+          x={board.x + board.width - 66}
+          y={board.y + board.height - 62}
+        />
+        <text
+          fill="#8fa99b"
+          fontSize="7"
+          fontWeight="700"
+          letterSpacing="1"
+          textAnchor="middle"
+          x={board.x + board.width - 42}
+          y={board.y + board.height - 38}
+        >
+          PCH
+        </text>
+
+        {!installedBoard ? (
+          <text
+            fill="#9cb8a8"
+            fontSize="11"
+            fontWeight="700"
+            letterSpacing="1"
+            textAnchor="middle"
+            x={board.x + board.width / 2}
+            y={board.y + board.height / 2}
+          >
+            SELECIONE A PLACA-MÃE
+          </text>
+        ) : null}
+      </g>
+
+      {/* CPU SOCKET */}
+      <g
+        className={nodes.cpu.selectable || installedCpu ? "cursor-pointer" : "opacity-60"}
+        onClick={() => {
+          if (nodes.cpu.selectable || installedCpu) onSelectSlot("cpu");
+        }}
+      >
+        <rect
+          fill="#101a15"
+          height={cpuH}
+          rx="8"
+          stroke={
+            selectedSlot === "cpu"
+              ? "#e8bf6f"
+              : installedCpu
+                ? "#5ab88a"
+                : "#6d8879"
+          }
+          strokeWidth={selectedSlot === "cpu" ? 3 : 2}
+          width={cpuW}
+          x={cpuX}
+          y={cpuY}
+        />
+        <rect
+          fill={installedCpu ? "#637f70" : "#1a2820"}
+          height={cpuH - 18}
+          rx="5"
+          stroke={installedCpu ? "#cbe3d5" : "#445c4f"}
+          strokeWidth="1.5"
+          width={cpuW - 18}
+          x={cpuX + 9}
+          y={cpuY + 9}
+        />
+        <text
+          fill={installedCpu ? "#f4faf6" : "#89a394"}
+          fontSize="11"
+          fontWeight="800"
+          letterSpacing="1.6"
+          textAnchor="middle"
+          x={cpuCx}
+          y={cpuCy + 4}
+        >
           CPU
         </text>
-        {installedCooler ? (
-          <g>
-            <circle cx={board.x + board.width * 0.41} cy={board.y + board.height * 0.31} fill="#182b22" r={Math.min(board.width, board.height) * 0.14} stroke="#58b689" strokeWidth="6" />
-            <circle cx={board.x + board.width * 0.41} cy={board.y + board.height * 0.31} fill="#243e31" r={Math.min(board.width, board.height) * 0.105} stroke="#93b3a2" strokeWidth="2" />
-            <circle cx={board.x + board.width * 0.41} cy={board.y + board.height * 0.31} fill="#e5be75" r="8" />
-            <text fill="#102018" fontSize="5" fontWeight="900" textAnchor="middle" x={board.x + board.width * 0.41} y={board.y + board.height * 0.31 + 4}>
-              FAN
-            </text>
-          </g>
-        ) : (
-          <rect fill="none" height={board.height * 0.26} rx="9" stroke="#e5be75" strokeDasharray="9 7" strokeWidth="3" width={board.width * 0.32} x={board.x + board.width * 0.25} y={board.y + board.height * 0.18} />
-        )}
+      </g>
 
-        {memorySlots.map((slot, index) => {
-          const x = board.x + board.width * 0.69 + index * 17;
-          const y = board.y + board.height * 0.18;
-          const height = board.height * 0.48;
-          const installed = Boolean(installedBySlot[slot.slot]);
-          return (
-            <g key={slot.slot}>
+      {/* CPU COOLER (Air Cooler tower OR AIO Liquid block + top radiator + tubes) */}
+      {installedCooler ? (
+        <g
+          className="cursor-pointer"
+          onClick={() => onSelectSlot("cpu_cooler")}
+        >
+          {isLiquidCooler ? (
+            <>
+              {/* Top-mounted AIO radiator */}
               <rect
-                fill={installed ? "#4fa67a" : "#0f1914"}
-                height={height}
-                rx="3"
-                stroke={selectedSlot === slot.slot ? "#e5be75" : "#9db3a7"}
-                strokeWidth={selectedSlot === slot.slot ? "3" : "2"}
-                width="12"
-                x={x}
-                y={y}
+                fill="#1e3228"
+                height="24"
+                rx="5"
+                stroke={selectedSlot === "cpu_cooler" ? "#e8bf6f" : "#67c797"}
+                strokeWidth="2"
+                width="220"
+                x="412"
+                y="72"
               />
-              <path d={`M${x + 3} ${y + 12}v${height - 24}`} stroke={installed ? "#c9f3dc" : "#3e574a"} strokeWidth="3" />
-              {installed ? <path d={`M${x + 3} ${y + 8}h6`} stroke="#f0c878" strokeWidth="3" /> : null}
-            </g>
-          );
-        })}
-
-        {m2Slots.map((slot, index) => {
-          const x = board.x + board.width * 0.35;
-          const y = board.y + board.height * 0.48 + index * 22;
-          const installed = Boolean(installedBySlot[slot.slot]);
-          return (
-            <g key={slot.slot}>
-              <rect
-                fill={installed ? "#d9ae5b" : "#111c16"}
-                height="13"
-                rx="4"
-                stroke={selectedSlot === slot.slot ? "#e5be75" : "#8ea79a"}
-                strokeWidth={selectedSlot === slot.slot ? "3" : "2"}
-                width={board.width * 0.36}
-                x={x}
-                y={y}
-              />
-              <circle cx={x + board.width * 0.36 - 8} cy={y + 6.5} fill="#d6e5dc" r="3" />
-              <text fill={installed ? "#16241d" : "#dcebe2"} fontSize="7" fontWeight="800" textAnchor="middle" x={x + board.width * 0.18} y={y + 9}>
-                M.2 · NVMe
-              </text>
-            </g>
-          );
-        })}
-
-        {sataSlots.map((slot, index) => {
-          const x = board.x + board.width * 0.8;
-          const y = board.y + board.height * 0.55 + index * 19;
-          const installed = Boolean(installedBySlot[slot.slot]);
-          return (
-            <g key={slot.slot}>
+              <path d="M424 84h196" stroke="#67c797" strokeDasharray="8 6" strokeOpacity=".6" strokeWidth="4" />
+              {/* Braided AIO coolant tubes */}
               <path
-                d={`M${x} ${y}h22v12h-22z`}
-                fill={installed ? "#d9ae5b" : "#567062"}
-                stroke={selectedSlot === slot.slot ? "#e5be75" : "#c5d6cc"}
-                strokeWidth={selectedSlot === slot.slot ? "3" : "1.5"}
+                d={`M${cpuCx + 12} ${cpuCy - 14} C${cpuCx + 42} ${cpuCy - 68}, 526 116, 568 96`}
+                fill="none"
+                stroke="#4a705d"
+                strokeLinecap="round"
+                strokeWidth="7"
               />
-              <path d={`M${x + 5} ${y + 4}h12v4H${x + 5}`} stroke="#14231b" strokeWidth="2" />
-            </g>
-          );
-        })}
-
-        {pcieSlots.map((slot, index) => {
-          const x = board.x + board.width * 0.1;
-          const y = board.y + board.height * 0.7 + index * 19;
-          const installed = Boolean(installedBySlot[slot.slot]);
-          return (
-            <g key={slot.slot}>
+              <path
+                d={`M${cpuCx + 20} ${cpuCy - 6} C${cpuCx + 58} ${cpuCy - 56}, 556 122, 602 96`}
+                fill="none"
+                stroke="#375647"
+                strokeLinecap="round"
+                strokeWidth="7"
+              />
+              {/* Circular pump block on CPU */}
+              <circle
+                cx={cpuCx}
+                cy={cpuCy}
+                fill="#15261e"
+                r={Math.min(cpuW, cpuH) * 0.36}
+                stroke={selectedSlot === "cpu_cooler" ? "#e8bf6f" : "#67c797"}
+                strokeWidth="4"
+              />
+              <circle cx={cpuCx} cy={cpuCy} fill="#254234" r={Math.min(cpuW, cpuH) * 0.22} />
+              <text fill="#c8f2dc" fontSize="7" fontWeight="800" textAnchor="middle" x={cpuCx} y={cpuCy + 2.5}>
+                AIO
+              </text>
+            </>
+          ) : (
+            <>
+              {/* Finned Air Cooler tower + circular fan ring */}
               <rect
-                fill={installed ? "url(#gpu-metal)" : "#101b15"}
-                height="13"
-                rx="3"
-                stroke={selectedSlot === slot.slot ? "#e5be75" : "#9db3a7"}
-                strokeWidth={selectedSlot === slot.slot ? "3" : "1.5"}
-                width={board.width * 0.72}
-                x={x}
-                y={y}
+                fill="#22362c"
+                height={cpuH + 6}
+                rx="10"
+                stroke={selectedSlot === "cpu_cooler" ? "#e8bf6f" : "#67c797"}
+                strokeWidth="2.5"
+                width={cpuW + 6}
+                x={cpuX - 3}
+                y={cpuY - 3}
               />
-              <path d={`M${x + 14} ${y + 5}h${board.width * 0.62}`} stroke={installed ? "#dce9e1" : "#4b6457"} strokeWidth="2" />
-              {installed ? (
-                <>
-                  <circle cx={x + board.width * 0.33} cy={y + 6.5} fill="#68c99a" r="4" />
-                  <circle cx={x + board.width * 0.55} cy={y + 6.5} fill="#68c99a" r="4" />
-                </>
-              ) : null}
-            </g>
-          );
-        })}
+              <circle
+                cx={cpuCx}
+                cy={cpuCy}
+                fill="#14221b"
+                r={Math.min(cpuW, cpuH) * 0.39}
+                stroke="#5ab88a"
+                strokeWidth="3.5"
+              />
+              <circle cx={cpuCx} cy={cpuCy} fill="#e8bf6f" r="5" />
+            </>
+          )}
+        </g>
+      ) : null}
 
-        {installedGpu ? (
-          <g>
-            <rect fill="url(#gpu-metal)" height="56" rx="8" stroke="#d5e5dc" strokeWidth="3" width={board.width * 0.7} x={board.x + 25} y={board.y + board.height * 0.71 - 4} />
-            <rect fill="#23362c" height="34" rx="5" stroke="#7c9889" strokeWidth="1.5" width={board.width * 0.7 - 36} x={board.x + 43} y={board.y + board.height * 0.71 + 7} />
-            <circle cx={board.x + board.width * 0.36} cy={board.y + board.height * 0.71 + 24} fill="#14231b" r="12" stroke="#58b689" strokeWidth="3" />
-            <circle cx={board.x + board.width * 0.58} cy={board.y + board.height * 0.71 + 24} fill="#14231b" r="12" stroke="#58b689" strokeWidth="3" />
-            <text fill="#f0f6f2" fontSize="7" fontWeight="800" textAnchor="middle" x={board.x + board.width * 0.48} y={board.y + board.height * 0.71 + 28}>
-              PLACA DE VÍDEO
-            </text>
-          </g>
-        ) : null}
-
-        <rect fill="#182920" height="133" rx="7" stroke="#7d9689" strokeWidth="2" width="81" x="140" y="279" />
-        <text fill="#c3d4ca" fontSize="8" fontWeight="800" letterSpacing="1" textAnchor="middle" x="180" y="297">
-          BAIAS
-        </text>
-        {[0, 1].map((index) => (
-          <g key={index}>
-            <rect fill="#24382d" height="34" rx="4" stroke="#789284" width="58" x="151" y={309 + index * 45} />
-            <path d={`M159 ${326 + index * 45}h42`} stroke="#d9ae5b" strokeWidth="2" />
-            <circle cx="199" cy={316 + index * 45} fill="#dceae2" r="2" />
-          </g>
-        ))}
-
-        <rect
-          fill={installedPsu ? "#2d493b" : "#1b2a22"}
-          height="56"
-          rx="9"
-          stroke={selectedSlot === "psu" ? "#e5be75" : "#7c9488"}
-          strokeWidth="3"
-          width="148"
-          x="132"
-          y="514"
-        />
-        <circle cx="166" cy="542" fill="#13211a" r="20" stroke="#698576" strokeWidth="2" />
-        <circle cx="166" cy="542" fill="#58b689" r="5" />
-        <text fill="#ebf4ee" fontSize="9" fontWeight="800" textAnchor="middle" x="215" y="538">
-          {installedPsu ? `${String(installedPsu.specs.wattageW ?? "?")} W PSU` : "FONTE"}
-        </text>
-        <text fill="#adc2b6" fontSize="7" textAnchor="middle" x="215" y="554">
-          {installedPsu ? String(installedPsu.specs.formFactor ?? "") : casePsuFormats}
-        </text>
-
-        <text fill="#e2efe8" fontSize="12" fontWeight="800" letterSpacing="2" textAnchor="middle" x="470" y="569">
-          {motherboardFormFactor ?? "ENCAIXE DA PLACA-MÃE"}
-        </text>
-        <text fill="#a8bfb2" fontSize="9" textAnchor="middle" x="470" y="586">
-          {motherboardMemoryType
-            ? `${motherboardMemoryType} · ${installedRamCount}/${memorySlots.length} DIMMs · ${pcieSlots.length} PCIe`
-            : "A placa-mãe define o tamanho e os encaixes"}
-        </text>
-        <text fill="#b3c7bc" fontSize="9" textAnchor="middle" x="470" y="621">
-          {installedCase ? installedCase.description : "GABINETE"} · {caseBoardFormats}
-        </text>
-        <text fill="#d9ae5b" fontSize="8" textAnchor="middle" x="470" y="638">
-          {installedCooler ? "COOLER INSTALADO" : "POSIÇÃO DO COOLER"} · {storageSlots.length} ENCAIXES DE ARMAZENAMENTO
-        </text>
-      </svg>
-
-      {overlaySlots.map((slot) => {
-        const point = getSlotPoint(slot, slots, motherboardFormFactor);
-        const installed = isInstalled(slot);
+      {/* RAM DIMM SLOTS */}
+      {memorySlots.map((slot, index) => {
+        const x = dimmStartX + index * dimmSpacing;
+        const installed = Boolean(installedBySlot[slot.slot]);
         const selected = selectedSlot === slot.slot;
-        const label = labelFor(slot);
         return (
-          <button
+          <g
             key={slot.slot}
-            aria-label={`${slot.label}${installed ? `: ${installedBySlot[slot.slot].description}` : ": vazio"}`}
-            aria-pressed={selected}
-            className={`absolute z-10 -translate-y-1/2 whitespace-normal break-words rounded-md border px-1.5 py-1 text-center text-[7px] font-bold leading-tight shadow-lg transition sm:px-2 sm:py-1.5 sm:text-[10px] xl:px-2.5 xl:text-xs ${
-              selected
-                ? "border-[#fff4df] bg-[#c99539] text-[#141f18] ring-2 ring-[#f3d494]/70"
-                : installed
-                  ? "border-[#8fe0b5] bg-[#2e7c58]/95 text-white hover:bg-[#389469]"
-                  : "border-[#a5bcb0] bg-[#1b2c23]/95 text-[#eef6f1] hover:border-[#7ed5aa] hover:bg-[#284235]"
-            } disabled:cursor-not-allowed disabled:opacity-45`}
-            disabled={!slot.selectable && !installed}
-            onClick={() => onSelect(slot.slot)}
-            style={{
-              left: `${(point.x / 900) * 100}%`,
-              top: `${(point.y / 640) * 100}%`,
-              width: `${((point.width ?? 90) / 900) * 100}%`,
+            className={slot.selectable || installed ? "cursor-pointer" : "opacity-50"}
+            onClick={() => {
+              if (slot.selectable || installed) onSelectSlot(slot.slot);
             }}
-            title={installedBySlot[slot.slot]?.description ?? slot.label}
-            type="button"
           >
-            {installed ? `✓ ${label}` : `+ ${label}`}
-          </button>
+            <rect
+              fill={installed ? "#4fa67a" : "#0e1712"}
+              height={dimmH}
+              rx="2.5"
+              stroke={selected ? "#e8bf6f" : installed ? "#9ef0c5" : "#607b6c"}
+              strokeWidth={selected ? 2.5 : 1.4}
+              width={dimmWidth}
+              x={x}
+              y={dimmY}
+            />
+            <rect fill="#7c9889" height="4" rx="1" width={dimmWidth} x={x} y={dimmY - 5} />
+            <rect fill="#7c9889" height="4" rx="1" width={dimmWidth} x={x} y={dimmY + dimmH + 1} />
+            {installed ? (
+              <path
+                d={`M${x + dimmWidth / 2} ${dimmY + 10}v${dimmH - 20}`}
+                stroke="#d2f7e4"
+                strokeWidth="2"
+              />
+            ) : null}
+          </g>
         );
       })}
 
-      <div className="absolute left-[3%] top-[4%] rounded-full border border-white/20 bg-[#0f1914]/75 px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-white/90 backdrop-blur sm:text-[10px]">
-        VISTA LATERAL
-      </div>
-      <div className="absolute right-[3%] top-[4%] rounded-full border border-[#68b68e]/50 bg-[#0f1914]/80 px-2.5 py-1 text-[8px] font-bold text-[#a9e6c4] backdrop-blur sm:text-[10px]">
-        {slots.filter((slot) => slot.selectable).length} SLOTS ATIVOS
-      </div>
-    </div>
+      {/* M.2 / NVMe SLOTS (between CPU and PCIe — capped visually to avoid PCIe overlap) */}
+      {visibleM2Slots.map((slot, index) => {
+        const y = m2StartY + index * m2RowGap;
+        const x = board.x + board.width * 0.22;
+        const w = board.width * 0.44;
+        const installed = Boolean(installedBySlot[slot.slot]);
+        const selected = selectedSlot === slot.slot;
+        return (
+          <g
+            key={slot.slot}
+            className="cursor-pointer"
+            onClick={() => onSelectSlot(slot.slot)}
+          >
+            <rect
+              fill={installed ? "#c99b44" : "#101b15"}
+              height="12"
+              rx="3"
+              stroke={selected ? "#e8bf6f" : installed ? "#f4d898" : "#6c8778"}
+              strokeWidth={selected ? 2.5 : 1.4}
+              width={w}
+              x={x}
+              y={y}
+            />
+            <circle cx={x + w - 7} cy={y + 6} fill="#d6e5dc" r="2.2" />
+            <text
+              fill={installed ? "#16221b" : "#b8cfc2"}
+              fontSize="6.8"
+              fontWeight="800"
+              textAnchor="middle"
+              x={x + w * 0.45}
+              y={y + 8.5}
+            >
+              M.2 {index + 1}
+              {index === visibleM2Slots.length - 1 && m2Slots.length > visibleM2Slots.length
+                ? ` (+${m2Slots.length - visibleM2Slots.length})`
+                : ""}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* SATA PORTS ALONG LOWER-RIGHT PCB EDGE */}
+      {sataSlots.slice(0, 6).map((slot, index) => {
+        const y = board.y + board.height * 0.58 + index * 15;
+        const x = board.x + board.width - 20;
+        const installed = Boolean(installedBySlot[slot.slot]);
+        const selected = selectedSlot === slot.slot;
+        return (
+          <g
+            key={slot.slot}
+            className="cursor-pointer"
+            onClick={() => onSelectSlot(slot.slot)}
+          >
+            <rect
+              fill={installed ? "#d9ae5b" : "#25392f"}
+              height="10"
+              rx="2"
+              stroke={selected ? "#e8bf6f" : installed ? "#f6dca5" : "#6d8879"}
+              strokeWidth={selected ? 2.2 : 1.2}
+              width="18"
+              x={x}
+              y={y}
+            />
+          </g>
+        );
+      })}
+
+      {/* PCIe x16 SLOTS & INSTALLED GPU(s) */}
+      {pcieSlots.map((slot, index) => {
+        const y = pcieStartY + index * pcieRowGap;
+        const x = board.x + 14;
+        const w = board.width * 0.66;
+        const installed = installedBySlot[slot.slot];
+        const selected = selectedSlot === slot.slot;
+        return (
+          <g
+            key={slot.slot}
+            className="cursor-pointer"
+            onClick={() => onSelectSlot(slot.slot)}
+          >
+            <rect
+              fill="#101b15"
+              height="12"
+              rx="3"
+              stroke={selected ? "#e8bf6f" : installed ? "#67c797" : "#6a8576"}
+              strokeWidth={selected ? 2.5 : 1.4}
+              width={w}
+              x={x}
+              y={y}
+            />
+            <path d={`M${x + 10} ${y + 6}h${w - 20}`} stroke="#425c4f" strokeWidth="2" />
+            {installed ? (
+              <g>
+                <rect
+                  fill="url(#gpu-shroud)"
+                  height="38"
+                  rx="7"
+                  stroke={selected ? "#e8bf6f" : "#9fe3bf"}
+                  strokeWidth={selected ? 2.8 : 2}
+                  width={Math.min(board.width * 0.84, 270)}
+                  x={board.x - 10}
+                  y={y - 6}
+                />
+                <circle cx={board.x + 76} cy={y + 13} fill="#14221b" r="11" stroke="#67c797" strokeWidth="2.5" />
+                <circle cx={board.x + 162} cy={y + 13} fill="#14221b" r="11" stroke="#67c797" strokeWidth="2.5" />
+                <text
+                  fill="#eef7f2"
+                  fontSize="8"
+                  fontWeight="800"
+                  letterSpacing="1"
+                  textAnchor="middle"
+                  x={board.x + 119}
+                  y={y + 16}
+                >
+                  GPU · {String(installed.specs.vramGb ?? "?")} GB
+                </text>
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+
+      {/* LOWER SHROUD: PSU BAY (bottom-left) */}
+      <g
+        className={nodes.psu.selectable || installedPsu ? "cursor-pointer" : "opacity-60"}
+        onClick={() => {
+          if (nodes.psu.selectable || installedPsu) onSelectSlot("psu");
+        }}
+      >
+        <rect
+          fill={installedPsu ? "#264234" : "#15221b"}
+          height="68"
+          rx="9"
+          stroke={
+            activeGroup === "psu"
+              ? "#e8bf6f"
+              : installedPsu
+                ? "#5ab88a"
+                : "#526c5e"
+          }
+          strokeDasharray={installedPsu ? undefined : "6 4"}
+          strokeWidth={activeGroup === "psu" ? 3 : 2}
+          width="170"
+          x="298"
+          y="511"
+        />
+        <circle cx="336" cy="545" fill="#101b15" r="20" stroke="#698676" strokeWidth="2" />
+        <circle cx="336" cy="545" fill={installedPsu ? "#67c797" : "#4d6658"} r="5" />
+        <text fill="#edf6f0" fontSize="11" fontWeight="800" x="368" y="541">
+          {installedPsu ? `${String(installedPsu.specs.wattageW ?? "?")} W` : "FONTE"}
+        </text>
+        <text fill="#9eb5a8" fontSize="8.5" x="368" y="556">
+          {installedPsu ? String(installedPsu.specs.formFactor ?? "ATX") : "Câmara inferior"}
+        </text>
+      </g>
+
+      {/* LOWER SHROUD: STORAGE DRIVE CAGE (bottom-right) */}
+      <g
+        className={storageSlots.length > 0 ? "cursor-pointer" : "opacity-55"}
+        onClick={() => {
+          if (sataSlots[0]) onSelectSlot(sataSlots[0].slot);
+          else if (storageSlots[0]) onSelectSlot(storageSlots[0].slot);
+        }}
+      >
+        <rect
+          fill="#15221b"
+          height="68"
+          rx="9"
+          stroke={activeGroup === "storage" ? "#e8bf6f" : installedSataCount > 0 ? "#d9ae5b" : "#42584c"}
+          strokeWidth={activeGroup === "storage" ? 2.5 : 1.6}
+          width="176"
+          x="560"
+          y="511"
+        />
+        <text fill="#9ab2a4" fontSize="8" fontWeight="800" letterSpacing="1" x="574" y="527">
+          BAIAS SATA / 2.5&quot;
+        </text>
+        {[0, 1].map((bay) => {
+          const filled = bay < installedSataCount;
+          return (
+            <rect
+              key={bay}
+              fill={filled ? "#c99b44" : "#1f3027"}
+              height="14"
+              rx="3"
+              stroke={filled ? "#f5d999" : "#4b6456"}
+              strokeWidth="1.2"
+              width="148"
+              x="574"
+              y={535 + bay * 19}
+            />
+          );
+        })}
+      </g>
+
+      {/* SUBTLE FOOTER METADATA INSIDE BLUEPRINT */}
+      <text fill="#8ca898" fontSize="9.5" fontWeight="700" letterSpacing="1" textAnchor="middle" x="560" y="636">
+        {motherboardFormFactor
+          ? `${motherboardFormFactor} · ${motherboardMemoryType ?? "RAM"} (${installedRamCount}/${memorySlots.length}) · ${pcieSlots.length} PCIe · ${storageSlots.length} armazenamento`
+          : "SELECIONE A PLACA-MÃE PARA DESBLOQUEAR OS ENCAIXES"}
+      </text>
+
+      {/* ARENA BREAKOUT GUNSMITH LEADER LINES (Desktop full blueprint only) */}
+      {!compactView ? (
+        <g>
+          {/* Left 1: Case */}
+          <LeaderLine
+            anchorX={276}
+            anchorY={84}
+            points="226,104 252,104 276,84"
+            state={nodeState("case")}
+          />
+          {/* Left 2: CPU */}
+          <LeaderLine
+            anchorX={cpuX}
+            anchorY={cpuCy}
+            points={`226,236 334,236 ${cpuX},${cpuCy}`}
+            state={nodeState("cpu")}
+          />
+          {/* Left 3: PCIe / GPU */}
+          <LeaderLine
+            anchorX={board.x + 14}
+            anchorY={pcieAnchorY}
+            points={`226,384 334,384 ${board.x + 14},${pcieAnchorY}`}
+            state={nodeState("gpu")}
+          />
+          {/* Left 4: PSU */}
+          <LeaderLine
+            anchorX={298}
+            anchorY={545}
+            points="226,536 266,536 298,545"
+            state={nodeState("psu")}
+          />
+
+          {/* Right 1: CPU Cooler */}
+          <LeaderLine
+            anchorX={isLiquidCooler ? 632 : cpuCx + 18}
+            anchorY={isLiquidCooler ? 84 : cpuY - 4}
+            points={
+              isLiquidCooler
+                ? "894,104 662,104 632,84"
+                : `894,104 ${cpuCx + 42},104 ${cpuCx + 18},${cpuY - 4}`
+            }
+            state={nodeState("cpu_cooler")}
+          />
+          {/* Right 2: RAM */}
+          <LeaderLine
+            anchorX={dimmRightX}
+            anchorY={dimmCenterY}
+            points={`894,236 ${dimmRightX + 26},236 ${dimmRightX},${dimmCenterY}`}
+            state={nodeState("ram")}
+          />
+          {/* Right 3: Motherboard */}
+          <LeaderLine
+            anchorX={board.x + board.width}
+            anchorY={boardAnchorY}
+            points={`894,384 ${board.x + board.width + 26},384 ${board.x + board.width},${boardAnchorY}`}
+            state={nodeState("motherboard")}
+          />
+          {/* Right 4: Storage */}
+          <LeaderLine
+            anchorX={storageAnchorX}
+            anchorY={storageAnchorY}
+            points={`894,536 ${Math.max(storageAnchorX + 28, 764)},536 ${storageAnchorX},${storageAnchorY}`}
+            state={nodeState("storage")}
+          />
+        </g>
+      ) : null}
+    </svg>
   );
 }
 
@@ -507,13 +1001,16 @@ export function BuildAssembly({
   const activeSlot = slots.find((slot) => slot.slot === selectedSlot) ?? slots[0];
   const activePart = activeSlot ? installedBySlot[activeSlot.slot] : undefined;
   const options = activeSlot ? optionsBySlot[activeSlot.slot] ?? [] : [];
-  const selectedComponents = slots.filter((slot) => !slot.slot.startsWith("ram-"));
-  const memorySlots = slots.filter((slot) => slot.slot.startsWith("ram-"));
+  const activeGroup: GroupKey = activeSlot ? slotToGroup(activeSlot) : "motherboard";
+
   const nextSlot = activeSlot
     ? (() => {
         const activeIndex = slots.findIndex((slot) => slot.slot === activeSlot.slot);
         const upcoming = [...slots.slice(activeIndex + 1), ...slots.slice(0, activeIndex)];
-        return upcoming.find((slot) => slot.selectable && !installedBySlot[slot.slot])?.slot ?? activeSlot.slot;
+        return (
+          upcoming.find((slot) => slot.selectable && !installedBySlot[slot.slot])?.slot ??
+          activeSlot.slot
+        );
       })()
     : "";
 
@@ -524,31 +1021,77 @@ export function BuildAssembly({
     setSelectedOption("");
   };
 
-  const groupedSlots = [
-    {
-      title: "Placa e processador",
-      slots: slots.filter((slot) => ["motherboard", "cpu", "cpu_cooler"].includes(slot.slot)),
-    },
-    { title: "Memória", slots: memorySlots },
-    { title: "Armazenamento", slots: slots.filter((slot) => slot.category === "STORAGE") },
-    { title: "Expansão PCIe", slots: slots.filter((slot) => slot.slot.startsWith("gpu-")) },
-    {
-      title: "Gabinete e energia",
-      slots: slots.filter((slot) => ["case", "psu"].includes(slot.slot)),
-    },
-  ].filter((group) => group.slots.length > 0);
+  const buildGroupNode = (
+    key: GroupKey,
+    side: "left" | "right",
+    rowY: number,
+    title: string,
+    shortTitle: string,
+    fallbackSlot: string,
+  ): GunsmithNode => {
+    const groupSlots = slots.filter((slot) => slotToGroup(slot) === key);
+    const installedSlots = groupSlots.filter((slot) => Boolean(installedBySlot[slot.slot]));
+    const firstSelectable = groupSlots.find((slot) => slot.selectable && !installedBySlot[slot.slot]);
+    const currentInGroup = groupSlots.find((slot) => slot.slot === selectedSlot);
+    const primarySlot =
+      currentInGroup?.slot ??
+      firstSelectable?.slot ??
+      installedSlots[0]?.slot ??
+      groupSlots[0]?.slot ??
+      fallbackSlot;
+
+    const firstInstalled = installedSlots[0] ? installedBySlot[installedSlots[0].slot] : undefined;
+    const summary =
+      installedSlots.length > 1
+        ? `${installedSlots.length} peça(s) instalada(s)`
+        : firstInstalled
+          ? firstInstalled.description
+          : groupSlots.some((slot) => slot.selectable)
+            ? "Clique para instalar"
+            : "Aguardando pré-requisito";
+
+    return {
+      key,
+      side,
+      rowY,
+      title,
+      shortTitle,
+      slots: groupSlots,
+      installedCount: installedSlots.length,
+      totalCount: groupSlots.length,
+      selectable: groupSlots.some((slot) => slot.selectable),
+      active: activeGroup === key,
+      summary,
+      primarySlot,
+    };
+  };
+
+  const nodes: Record<GroupKey, GunsmithNode> = {
+    case: buildGroupNode("case", "left", 104, "Gabinete", "Gabinete", "case"),
+    cpu: buildGroupNode("cpu", "left", 236, "Processador", "Processador", "cpu"),
+    gpu: buildGroupNode("gpu", "left", 384, "Placa de vídeo (PCIe)", "GPU / PCIe", "gpu-1"),
+    psu: buildGroupNode("psu", "left", 536, "Fonte de alimentação", "Fonte (PSU)", "psu"),
+    cpu_cooler: buildGroupNode("cpu_cooler", "right", 104, "Cooler do processador", "Cooler CPU", "cpu_cooler"),
+    ram: buildGroupNode("ram", "right", 236, "Memória RAM", "Memória RAM", "ram-1"),
+    motherboard: buildGroupNode("motherboard", "right", 384, "Placa-mãe", "Placa-mãe", "motherboard"),
+    storage: buildGroupNode("storage", "right", 536, "Armazenamento", "Armazenamento", "storage-1"),
+  };
+
+  const leftNodes = [nodes.case, nodes.cpu, nodes.gpu, nodes.psu];
+  const rightNodes = [nodes.cpu_cooler, nodes.ram, nodes.motherboard, nodes.storage];
+  const activeGroupSlots = nodes[activeGroup].slots;
 
   return (
     <section className="panel overflow-hidden">
-      <div className="flex flex-col justify-between gap-4 border-b border-[var(--line)] bg-[var(--surface-soft)] px-5 py-4 sm:flex-row sm:items-center sm:px-6">
+      <div className="flex flex-col justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface-soft)] px-4 py-4 sm:flex-row sm:items-center sm:px-6">
         <div>
-          <p className="eyebrow mb-1">BANCADA INTERATIVA</p>
+          <p className="eyebrow mb-1">BANCADA DE MONTAGEM · 2D</p>
           <h2 className="text-lg font-bold tracking-tight text-[var(--ink-strong)]">
-            Montagem visual em 2D
+            Esquema interativo do computador
           </h2>
           <p className="mt-0.5 text-xs leading-5 text-[var(--ink-soft)]">
-            A vista lateral mostra os encaixes reais liberados pela placa-mãe. Clique em um marcador
-            ou slot para reservar uma peça do estoque.
+            Clique em qualquer ponto do esquema ou nos módulos conectados para instalar ou remover
+            peças do estoque real.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -558,206 +1101,233 @@ export function BuildAssembly({
           </span>
           <span className="status-pill status-warning">
             <span className="status-pill-dot" />
-            Livre
+            Selecionado
           </span>
-          <span className="status-pill status-neutral">Bloqueado</span>
+          <span className="status-pill status-neutral">Livre / Bloqueado</span>
         </div>
       </div>
 
-      <div className="grid min-w-0 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]">
-        <div className="min-w-0 border-b border-[var(--line)] bg-[#14201a] p-3 sm:p-5 xl:border-r xl:border-b-0">
-          <CaseIllustration
+      {/* DESKTOP / TABLET GUNSMITH BLUEPRINT (md+) */}
+      <div className="hidden bg-[#101a15] p-4 md:block lg:p-6">
+        <div className="relative mx-auto aspect-[1120/660] w-full max-w-[1160px] overflow-hidden rounded-2xl border border-[#2d4438] bg-[#111d17] shadow-[inset_0_1px_0_rgba(255,255,255,.06)]">
+          <BlueprintSvg
+            activeGroup={activeGroup}
+            compactView={false}
             installedBySlot={installedBySlot}
             motherboardFormFactor={motherboardFormFactor}
             motherboardMemoryType={motherboardMemoryType}
-            onSelect={selectSlot}
+            nodes={nodes}
+            onSelectSlot={selectSlot}
             selectedSlot={selectedSlot}
             slots={slots}
           />
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#aec4b7]">
-            <span>
-              {motherboardFormFactor
-                ? `Placa ${motherboardFormFactor} · ${motherboardMemoryType ?? "memória não informada"}`
-                : "Selecione a placa-mãe para exibir os encaixes"}
-            </span>
-            <span>{motherboardHasM2 ? "M.2 habilitado" : "Encaixes definidos pelo inventário"}</span>
-          </div>
-        </div>
 
-        <div className="min-w-0 p-5 sm:p-6">
-          {activeSlot ? (
-            <div className="mb-5 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4">
-              <p className="panel-kicker">ENCAIXE SELECIONADO</p>
-              <h3 className="break-words text-base font-bold text-[var(--ink-strong)]">
-                {activeSlot.label}
-              </h3>
-
-              {activePart ? (
-                <div className="mt-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3.5">
-                  <p className="text-[10px] font-bold tracking-wide text-[var(--muted)] uppercase">
-                    Peça instalada
-                  </p>
-                  <p className="mt-1 break-words text-sm font-semibold text-[var(--ink-strong)] [overflow-wrap:anywhere]">
-                    {activePart.description}
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
-                    Lote {activePart.lot || "sem identificação"} · {activePart.quantity} unidade
-                    reservada
-                  </p>
-                  <span className="status-pill status-success mt-2.5">
-                    {statusLabels[activePart.status] ?? statusLabels.unknown}
-                  </span>
-                  {canEdit ? (
-                    <form action={releaseBuildComponent} className="mt-3">
-                      <input name="buildId" type="hidden" value={buildId} />
-                      <input
-                        name="buildComponentId"
-                        type="hidden"
-                        value={activePart.buildComponentId}
-                      />
-                      <button
-                        className="button button-danger-subtle min-h-8 px-3 text-xs"
-                        type="submit"
-                      >
-                        Remover peça deste encaixe
-                      </button>
-                    </form>
-                  ) : (
-                    <p className="mt-3 text-xs text-[var(--muted)]">
-                      Montagem encerrada · somente visualização
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {!activeSlot.selectable ? (
-                    <p role="status" className="mt-2 text-xs leading-5 text-[var(--muted)]">
-                      Selecione primeiro uma placa-mãe e os componentes necessários para liberar
-                      este encaixe.
-                    </p>
-                  ) : null}
-                  {canEdit && activeSlot.selectable ? (
-                    <form action={addBuildComponent} className="mt-3 space-y-3">
-                      <input name="buildId" type="hidden" value={buildId} />
-                      <input name="slotKey" type="hidden" value={activeSlot.slot} />
-                      <input name="nextSlot" type="hidden" value={nextSlot} />
-                      <label className="leaf-label">
-                        Peças compatíveis disponíveis
-                        <select
-                          className="leaf-select"
-                          name="selection"
-                          onChange={(event) => setSelectedOption(event.target.value)}
-                          required
-                          value={selectedOption}
-                        >
-                          <option disabled value="">
-                            {options.length
-                              ? "Selecione peça e lote"
-                              : "Nenhuma unidade compatível disponível"}
-                          </option>
-                          {options.map((option) => (
-                            <option key={option.selection} value={option.selection}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <ReserveButton disabled={!selectedOption} />
-                    </form>
-                  ) : null}
-                </>
-              )}
+          {/* Left Gunsmith callout rail (aligned cleanly to SVG leader endpoints) */}
+          {leftNodes.map((node) => (
+            <div
+              key={node.key}
+              className="absolute left-[1.2%] z-10 w-[19%] -translate-y-1/2"
+              style={{ top: `${(node.rowY / 660) * 100}%` }}
+            >
+              <GunsmithCard node={node} onSelect={selectSlot} />
             </div>
-          ) : (
-            <p className="mb-5 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-4 text-xs text-[var(--muted)]">
-              Selecione um slot no desenho ou na lista.
-            </p>
-          )}
+          ))}
 
-          <p className="panel-kicker">SLOTS DO SISTEMA</p>
-          <div className="mt-3 space-y-4">
-            {groupedSlots.map((group) => (
-              <div key={group.title}>
-                <p className="mb-2 text-xs font-bold text-[var(--ink-soft)]">{group.title}</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
-                  {group.slots.map((slot) => {
-                    const installed = installedBySlot[slot.slot];
-                    const selected = selectedSlot === slot.slot;
-                    return (
-                      <button
-                        key={slot.slot}
-                        className={`min-w-0 rounded-lg border px-3.5 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                          selected
-                            ? "border-[var(--amber-800)] bg-[var(--amber-100)] ring-2 ring-[var(--amber-800)]/20"
-                            : installed
-                              ? "border-[var(--accent)]/50 bg-[var(--accent-bg)] hover:border-[var(--accent)]"
-                              : "border-[var(--line)] bg-[var(--surface)] hover:border-[var(--field-focus-border)]"
-                        }`}
-                        disabled={!slot.selectable && !installed}
-                        onClick={() => selectSlot(slot.slot)}
-                        type="button"
-                      >
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="min-w-0 break-words text-xs font-bold leading-5 text-[var(--ink-strong)]">
-                            {slot.label}
-                          </span>
-                          <span
-                            className={`status-pill shrink-0 !px-2 !py-0.5 !text-[10px] ${
-                              installed
-                                ? "status-success"
-                                : slot.selectable
-                                  ? "status-warning"
-                                  : "status-neutral"
-                            }`}
-                          >
-                            {installed ? "INSTALADO" : slot.selectable ? "LIVRE" : "BLOQUEADO"}
-                          </span>
-                        </span>
-                        <span className="mt-1 block break-words text-[11px] leading-4 text-[var(--muted)]">
-                          {installed?.description ??
-                            (slot.selectable
-                              ? "Clique para selecionar peça e lote"
-                              : "Aguardando placa-mãe / plataforma")}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+          {/* Right Gunsmith callout rail */}
+          {rightNodes.map((node) => (
+            <div
+              key={node.key}
+              className="absolute right-[1.2%] z-10 w-[19%] -translate-y-1/2"
+              style={{ top: `${(node.rowY / 660) * 100}%` }}
+            >
+              <GunsmithCard node={node} onSelect={selectSlot} />
+            </div>
+          ))}
+
+          <div className="pointer-events-none absolute left-[24%] top-2.5 rounded-md border border-white/10 bg-[#0d1611]/85 px-2.5 py-1 text-[10px] font-bold tracking-[0.14em] text-[#b4ccb9] uppercase">
+            Vista lateral · {motherboardFormFactor ?? "ATX"}
+          </div>
+          <div className="pointer-events-none absolute right-[24%] top-2.5 rounded-md border border-[#5ab88a]/40 bg-[#0d1611]/85 px-2.5 py-1 text-[10px] font-bold text-[#9be3be] tabular-nums">
+            {Object.keys(installedBySlot).length}/{slots.length} encaixes ocupados
           </div>
         </div>
       </div>
 
-      {selectedComponents.length ? (
-        <div className="border-t border-[var(--line)] bg-[var(--surface-soft)] px-5 py-3.5">
-          <p className="panel-kicker mb-2">ATALHO DOS SLOTS · CLIQUE PARA SELECIONAR</p>
-          <div className="flex flex-wrap gap-2">
-            {selectedComponents.map((slot) => {
-              const installed = installedBySlot[slot.slot];
-              const selected = selectedSlot === slot.slot;
-              return (
-                <button
-                  key={slot.slot}
-                  className={`leaf-chip !py-1.5 !text-xs disabled:cursor-not-allowed disabled:opacity-45 ${
-                    selected
-                      ? "!border-[var(--amber-800)] !bg-[var(--amber-100)] !font-bold !text-[var(--amber-800)]"
-                      : installed
-                        ? "is-active"
-                        : ""
-                  }`}
-                  disabled={!slot.selectable && !installed}
-                  onClick={() => selectSlot(slot.slot)}
-                  type="button"
-                >
-                  {installed ? "✓ " : "+ "}
-                  {slot.label}
-                </button>
-              );
-            })}
+      {/* MOBILE COMPACT BLUEPRINT + TACTICAL GRID (< md) */}
+      <div className="bg-[#101a15] p-3 md:hidden">
+        <div className="relative mx-auto aspect-[620/600] w-full max-w-[440px] overflow-hidden rounded-xl border border-[#2d4438] bg-[#111d17]">
+          <BlueprintSvg
+            activeGroup={activeGroup}
+            compactView
+            installedBySlot={installedBySlot}
+            motherboardFormFactor={motherboardFormFactor}
+            motherboardMemoryType={motherboardMemoryType}
+            nodes={nodes}
+            onSelectSlot={selectSlot}
+            selectedSlot={selectedSlot}
+            slots={slots}
+          />
+          <div className="pointer-events-none absolute left-2.5 top-2.5 rounded border border-white/10 bg-[#0d1611]/85 px-2 py-0.5 text-[9px] font-bold tracking-wider text-[#b4ccb9] uppercase">
+            {motherboardFormFactor ?? "ATX"} · {Object.keys(installedBySlot).length}/{slots.length}
           </div>
         </div>
-      ) : null}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {[...leftNodes, ...rightNodes].map((node) => (
+            <GunsmithCard key={node.key} node={node} onSelect={selectSlot} />
+          ))}
+        </div>
+      </div>
+
+      {/* INSPECTOR + SUB-SLOTS BAR (fully responsive on all widths) */}
+      <div className="grid gap-5 border-t border-[var(--line)] bg-[var(--surface)] p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="panel-kicker">MÓDULO SELECIONADO</p>
+              <h3 className="text-base font-bold text-[var(--ink-strong)]">
+                {nodes[activeGroup].title}
+              </h3>
+            </div>
+            <span className="text-xs text-[var(--muted)]">
+              {motherboardHasM2 ? "Suporte M.2 ativo" : "Encaixes definidos pela placa-mãe"}
+            </span>
+          </div>
+
+          {activeGroupSlots.length > 0 ? (
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {activeGroupSlots.map((slot) => {
+                const installed = installedBySlot[slot.slot];
+                const selected = selectedSlot === slot.slot;
+                return (
+                  <button
+                    key={slot.slot}
+                    className={`min-w-0 rounded-lg border px-3.5 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                      selected
+                        ? "border-[var(--amber-800)] bg-[var(--amber-100)] ring-2 ring-[var(--amber-800)]/20"
+                        : installed
+                          ? "border-[var(--accent)]/50 bg-[var(--accent-bg)] hover:border-[var(--accent)]"
+                          : "border-[var(--line)] bg-[var(--surface-soft)] hover:border-[var(--field-focus-border)]"
+                    }`}
+                    disabled={!slot.selectable && !installed}
+                    onClick={() => selectSlot(slot.slot)}
+                    type="button"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 break-words text-xs font-bold text-[var(--ink-strong)]">
+                        {slot.label}
+                      </span>
+                      <span
+                        className={`status-pill shrink-0 !px-2 !py-0.5 !text-[10px] ${
+                          installed
+                            ? "status-success"
+                            : slot.selectable
+                              ? "status-warning"
+                              : "status-neutral"
+                        }`}
+                      >
+                        {installed ? "INSTALADO" : slot.selectable ? "LIVRE" : "BLOQUEADO"}
+                      </span>
+                    </span>
+                    <span className="mt-1 block truncate text-[11px] text-[var(--muted)]">
+                      {installed?.description ??
+                        (slot.selectable
+                          ? "Pronto para escolher peça"
+                          : "Aguardando pré-requisitos")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-3 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-3.5 text-xs text-[var(--muted)]">
+              Selecione a placa-mãe primeiro para habilitar os slots de {nodes[activeGroup].title.toLowerCase()}.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4">
+          <p className="panel-kicker">ENCAIXE ATIVO</p>
+          <h3 className="break-words text-base font-bold text-[var(--ink-strong)]">
+            {activeSlot?.label ?? "Selecione um encaixe"}
+          </h3>
+
+          {activePart ? (
+            <div className="mt-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3.5">
+              <p className="text-[10px] font-bold tracking-wide text-[var(--muted)] uppercase">
+                Peça instalada
+              </p>
+              <p className="mt-1 break-words text-sm font-semibold text-[var(--ink-strong)] [overflow-wrap:anywhere]">
+                {activePart.description}
+              </p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Lote {activePart.lot || "sem identificação"} · {activePart.quantity} unidade
+                reservada
+              </p>
+              <span className={`status-pill mt-2.5 ${statusPillClasses[activePart.status] ?? "status-neutral"}`}>
+                {statusLabels[activePart.status] ?? statusLabels.unknown}
+              </span>
+              {canEdit ? (
+                <form action={releaseBuildComponent} className="mt-3">
+                  <input name="buildId" type="hidden" value={buildId} />
+                  <input
+                    name="buildComponentId"
+                    type="hidden"
+                    value={activePart.buildComponentId}
+                  />
+                  <button
+                    className="button button-danger-subtle min-h-8 px-3 text-xs"
+                    type="submit"
+                  >
+                    Remover peça deste encaixe
+                  </button>
+                </form>
+              ) : (
+                <p className="mt-3 text-xs text-[var(--muted)]">
+                  Montagem encerrada · somente visualização
+                </p>
+              )}
+            </div>
+          ) : activeSlot ? (
+            <>
+              {!activeSlot.selectable ? (
+                <p role="status" className="mt-2 text-xs leading-5 text-[var(--muted)]">
+                  Selecione primeiro uma placa-mãe e os componentes necessários para liberar este
+                  encaixe.
+                </p>
+              ) : null}
+              {canEdit && activeSlot.selectable ? (
+                <form action={addBuildComponent} className="mt-3 space-y-3">
+                  <input name="buildId" type="hidden" value={buildId} />
+                  <input name="slotKey" type="hidden" value={activeSlot.slot} />
+                  <input name="nextSlot" type="hidden" value={nextSlot} />
+                  <label className="leaf-label">
+                    Peças compatíveis disponíveis
+                    <select
+                      className="leaf-select"
+                      name="selection"
+                      onChange={(event) => setSelectedOption(event.target.value)}
+                      required
+                      value={selectedOption}
+                    >
+                      <option disabled value="">
+                        {options.length
+                          ? "Selecione peça e lote"
+                          : "Nenhuma unidade compatível disponível"}
+                      </option>
+                      {options.map((option) => (
+                        <option key={option.selection} value={option.selection}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <ReserveButton disabled={!selectedOption} />
+                </form>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
     </section>
   );
 }

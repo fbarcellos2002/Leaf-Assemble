@@ -139,9 +139,10 @@ export default async function BuildDetailPage({ params, searchParams }: Props) {
     ? boardSpecs.storageInterfaces.filter((value): value is string => typeof value === "string")
     : [];
   const boardStorageCounts = asRecord(boardSpecs.storageInterfaceCounts);
-  const motherboardHasM2 = boardStorageInterfaces.some((item) =>
-    item.toLocaleLowerCase("pt-BR").includes("m.2"),
-  );
+  const motherboardHasM2 = boardStorageInterfaces.some((item) => {
+    const lower = item.toLocaleLowerCase("pt-BR");
+    return lower.includes("m.2") || lower.includes("nvme") || lower.includes("pcie");
+  });
   const memorySlotCount = typeof boardSpecs.memorySlots === "number" ? boardSpecs.memorySlots : 0;
   const pcieSlotCount = typeof boardSpecs.pcieSlots === "number" ? boardSpecs.pcieSlots : 0;
 

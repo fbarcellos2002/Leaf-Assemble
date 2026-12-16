@@ -28,15 +28,22 @@ const stringsValue = (value: unknown) =>
     ? value as string[]
     : undefined;
 const normalized = (value: string) => value.trim().toLocaleLowerCase("pt-BR").replace("micro-atx", "m-atx");
+const isNvmeOrPcieInterface = (value: string) => value.includes("nvme") || value.includes("pcie");
+
+function parsePcieGeneration(value: string | undefined) {
+  if (!value) return undefined;
+  const match = value.match(/pcie\s*(\d+(?:\.\d+)?)/i);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function storageInterfaceSupported(storageInterface: string, supportedInterfaces: string[]) {
   const requested = normalized(storageInterface);
   return supportedInterfaces.some((item) => {
     const supported = normalized(item);
     if (requested === supported) return true;
-    const requestedNvme = requested.includes("nvme");
-    const supportedNvme = supported.includes("nvme");
-    if (requestedNvme && supportedNvme) return true;
-    if (requested.includes("pcie") && supported.includes("pcie")) return true;
+    if (isNvmeOrPcieInterface(requested) && isNvmeOrPcieInterface(supported)) return true;
     const sameSataForm = requested.includes("m.2") === supported.includes("m.2");
     return sameSataForm && requested.includes("sata") && supported.includes("sata");
   });
@@ -109,6 +116,10 @@ function ramMotherboard(rams: CompatibilityPart[], board: CompatibilityPart, cpu
     return [result("incompatible", `${limitingPart} suporta até ${maxGb} GB de RAM.`, [...rams, board, ...(cpu ? [cpu] : [])], `${totalCapacity} GB selecionados; limite efetivo de ${maxGb} GB`)];
   }
 
+  const boardFormFactor = textValue(board.specs.formFactor);
+  const desktopDimmBoards = new Set(["atx", "m-atx", "e-atx", "xl-atx"]);
+  const compactBoards = new Set(["mini-itx", "mini-dtx"]);
+
   const results: CompatibilityResult[] = [];
   for (const ram of rams) {
     const ramType = textValue(ram.specs.memoryType);
@@ -116,6 +127,29 @@ function ramMotherboard(rams: CompatibilityPart[], board: CompatibilityPart, cpu
       results.push(result("unknown", "Tipo de memória não informado para CPU/RAM ou placa-mãe.", [ram, board]));
     } else if (normalized(type) !== normalized(ramType)) {
       results.push(result("incompatible", "Tipo de memória incompatível.", [ram, board], `${ramType} × ${type}`));
+    }
+
+    const ramFormFactor = textValue(ram.specs.formFactor);
+    if (ramFormFactor && boardFormFactor) {
+      const normalizedRamForm = normalized(ramFormFactor);
+      const normalizedBoardForm = normalized(boardFormFactor);
+      if (normalizedRamForm === "so-dimm" || normalizedRamForm === "camm2") {
+        if (desktopDimmBoards.has(normalizedBoardForm)) {
+          results.push(result(
+            "incompatible",
+            "Formato de memória incompatível com placa-mãe desktop (DIMM).",
+            [ram, board],
+            `${ramFormFactor} × placa-mãe ${boardFormFactor}`,
+          ));
+        } else if (compactBoards.has(normalizedBoardForm)) {
+          results.push(result(
+            "warning",
+            "Confira se a placa-mãe compacta possui slots para este formato de memória.",
+            [ram, board],
+            `${ramFormFactor} em placa-mãe ${boardFormFactor}`,
+          ));
+        }
+      }
     }
 
     const frequency = numberValue(ram.specs.frequencyMhz);
@@ -129,7 +163,6 @@ function ramMotherboard(rams: CompatibilityPart[], board: CompatibilityPart, cpu
     } else {
       results.push(result("unknown", "Frequência da RAM ou suporte da placa-mãe não informado.", [ram, board]));
     }
-
   }
 
   if (slots === undefined || maxGb === undefined) {
@@ -175,6 +208,18 @@ function gpuMotherboard(gpu: CompatibilityPart, board: CompatibilityPart) {
   }
   if (slots < 1) {
     return result("incompatible", "A placa-mãe não informa um slot PCIe para a GPU.", [gpu, board]);
+  }
+  const gpuPcieLabel = textValue(gpu.specs.pcieVersion);
+  const boardPcieLabel = textValue(board.specs.pcieVersion);
+  const gpuPcieGen = parsePcieGeneration(gpuPcieLabel);
+  const boardPcieGen = parsePcieGeneration(boardPcieLabel);
+  if (gpuPcieGen !== undefined && boardPcieGen !== undefined && gpuPcieGen > boardPcieGen) {
+    return result(
+      "warning",
+      "A GPU usa uma geração PCIe mais nova que a placa-mãe e funcionará por retrocompatibilidade.",
+      [gpu, board],
+      `${gpuPcieLabel} em slot ${boardPcieLabel}`,
+    );
   }
   return result("compatible", "A placa-mãe tem slot PCIe para a GPU.", [gpu, board]);
 }
@@ -231,11 +276,30 @@ function storageMotherboard(storage: CompatibilityPart, board: CompatibilityPart
   if (!storageInterfaceSupported(storageInterface, supported)) {
     return result("incompatible", "A placa-mãe não informa suporte à interface do armazenamento.", [storage, board], `${storageInterface}; suporta ${supported.join(", ")}`);
   }
+  const storagePcieGen = parsePcieGeneration(storageInterface);
+  if (storagePcieGen !== undefined) {
+    const matchingNvme = supported.filter((item) => isNvmeOrPcieInterface(normalized(item)));
+    const hasGenericNvme = matchingNvme.some((item) => parsePcieGeneration(item) === undefined);
+    const boardGens = matchingNvme
+      .map((item) => ({ label: item, gen: parsePcieGeneration(item) }))
+      .filter((entry): entry is { label: string; gen: number } => entry.gen !== undefined);
+    if (!hasGenericNvme && boardGens.length > 0) {
+      const bestBoard = boardGens.sort((a, b) => b.gen - a.gen)[0];
+      if (bestBoard && storagePcieGen > bestBoard.gen) {
+        return result(
+          "warning",
+          "O armazenamento operará limitado à geração PCIe da placa-mãe.",
+          [storage, board],
+          `${storageInterface} em slot ${bestBoard.label}`,
+        );
+      }
+    }
+  }
   return result("compatible", "A interface do armazenamento é suportada.", [storage, board], storageInterface);
 }
 
 function powerSupply(psu: CompatibilityPart, cpu?: CompatibilityPart, gpus: CompatibilityPart[] = []): CompatibilityResult | null {
-  if (cpu && gpus.length === 0) return null;
+  if (!cpu && gpus.length === 0) return null;
   const wattage = numberValue(psu.specs.wattageW);
   const components = [psu, ...(cpu ? [cpu] : []), ...gpus];
   if (wattage === undefined) {
@@ -243,10 +307,26 @@ function powerSupply(psu: CompatibilityPart, cpu?: CompatibilityPart, gpus: Comp
   }
 
   const cpuTdp = cpu ? numberValue(cpu.specs.tdpW) : undefined;
-  const gpuRecommendations = gpus.map((gpu) => numberValue(gpu.specs.recommendedPsuW));
-  const hasUnknownPower = (cpu && cpuTdp === undefined);
   const estimated = cpuTdp !== undefined ? cpuTdp + 100 : undefined;
-  const maxRecommended = gpuRecommendations.length && gpuRecommendations.every((value): value is number => value !== undefined)
+
+  if (gpus.length === 0) {
+    if (estimated !== undefined) {
+      if (wattage < estimated) {
+        return result("incompatible", "A potência da fonte é inferior ao requisito estimado.", components, `${wattage} W disponíveis; pelo menos ${Math.ceil(estimated)} W necessários`);
+      }
+      if (wattage < estimated * 1.2) {
+        return result("warning", "A fonte está próxima do limite estimado do sistema.", components, `${wattage} W para requisito de ${Math.ceil(estimated)} W`);
+      }
+      return result("compatible", "A potência da fonte atende ao sistema sem GPU dedicada.", components, `${wattage} W`);
+    }
+    if (wattage < 300) {
+      return result("warning", "Fonte abaixo de 300 W sem TDP da CPU informado; confira o consumo do sistema.", components, `${wattage} W`);
+    }
+    return result("compatible", "A potência da fonte atende ao sistema com gráficos integrados.", components, `${wattage} W`);
+  }
+
+  const gpuRecommendations = gpus.map((gpu) => numberValue(gpu.specs.recommendedPsuW));
+  const maxRecommended = gpuRecommendations.every((value): value is number => value !== undefined)
     ? Math.max(...gpuRecommendations)
     : undefined;
   const required = Math.max(estimated ?? 0, maxRecommended ?? 0);
@@ -254,8 +334,8 @@ function powerSupply(psu: CompatibilityPart, cpu?: CompatibilityPart, gpus: Comp
   if (required > 0 && wattage < required) {
     return result("incompatible", "A potência da fonte é inferior ao requisito estimado.", components, `${wattage} W disponíveis; pelo menos ${Math.ceil(required)} W necessários`);
   }
-  if (hasUnknownPower || estimated === undefined || maxRecommended === undefined && gpus.length > 0) {
-    return result("unknown", "Faltam dados de potência para validar a fonte com segurança.", components);
+  if (maxRecommended === undefined) {
+    return result("unknown", "Faltam dados de potência recomendada da GPU para validar a fonte com segurança.", components);
   }
   if (required > 0 && wattage < required * 1.2) {
     return result("warning", "A fonte está próxima do limite estimado do sistema.", components, `${wattage} W para requisito de ${Math.ceil(required)} W`);
@@ -265,11 +345,35 @@ function powerSupply(psu: CompatibilityPart, cpu?: CompatibilityPart, gpus: Comp
 
 function ramCombination(rams: CompatibilityPart[]) {
   if (rams.length < 2) return [];
+  const checks: CompatibilityResult[] = [];
   const lotIds = rams.map((ram) => ram.lotId ?? ram.id);
   if (new Set(lotIds).size > 1) {
-    return [result("warning", "Módulos de RAM de itens/lotes diferentes podem não operar como um kit pareado.", rams)];
+    checks.push(result("warning", "Módulos de RAM de itens/lotes diferentes podem não operar como um kit pareado.", rams));
   }
-  return [];
+  const frequencies = rams
+    .map((ram) => numberValue(ram.specs.frequencyMhz))
+    .filter((value): value is number => value !== undefined);
+  if (new Set(frequencies).size > 1) {
+    const min = Math.min(...frequencies);
+    const max = Math.max(...frequencies);
+    checks.push(result(
+      "warning",
+      "Módulos de RAM com frequências diferentes operarão na menor frequência.",
+      rams,
+      `${min} MHz × ${max} MHz`,
+    ));
+  }
+  const eccValues = rams
+    .map((ram) => (typeof ram.specs.ecc === "boolean" ? ram.specs.ecc : undefined))
+    .filter((value): value is boolean => value !== undefined);
+  if (new Set(eccValues).size > 1) {
+    checks.push(result(
+      "warning",
+      "Misturar módulos ECC e não-ECC pode impedir a inicialização ou desativar a correção de erros.",
+      rams,
+    ));
+  }
+  return checks;
 }
 
 const statusPriority: Record<CompatibilityStatus, number> = {
