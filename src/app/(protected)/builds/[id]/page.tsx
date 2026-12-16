@@ -105,9 +105,11 @@ export default async function BuildDetailPage({ params, searchParams }: Props) {
     ]);
 
   if (!build || build.removed_at) notFound();
+  const directoryRows = Array.isArray(directory)
+    ? (directory as Array<{ id: string; name: string }>)
+    : [];
   const builderName =
-    directory?.find((person: { id: string; name: string }) => person.id === build.created_by)
-      ?.name ?? "Usuário";
+    directoryRows.find((person) => person.id === build.created_by)?.name ?? "Usuário";
 
   const allBuildItems = buildItems ?? [];
   const activeBuildItems = allBuildItems.filter((item) => item.is_active);
@@ -115,7 +117,9 @@ export default async function BuildDetailPage({ params, searchParams }: Props) {
   const { data: selectedLots } = lotIds.length
     ? await supabase.from("component_lots").select("id, lot_code").in("id", lotIds)
     : { data: [] };
-  const lotById = new Map((selectedLots ?? []).map((lot) => [lot.id, lot.lot_code]));
+  const lotById = new Map<string, string | null>(
+    (selectedLots ?? []).map((lot) => [lot.id as string, (lot.lot_code as string | null) ?? null]),
+  );
 
   const selectedParts = activeBuildItems.flatMap((item) => {
     const component = unwrapRelatedComponent(item.components);

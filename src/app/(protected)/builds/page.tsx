@@ -103,8 +103,11 @@ export default async function BuildsPage({ searchParams }: Props) {
     supabase.rpc("user_directory"),
   ]);
 
-  const creatorNames = new Map(
-    (directory ?? []).map((person: { id: string; name: string }) => [person.id, person.name] as const),
+  const directoryRows = Array.isArray(directory)
+    ? (directory as Array<{ id: string; name: string }>)
+    : [];
+  const creatorNames = new Map<string, string>(
+    directoryRows.map((person) => [person.id, person.name]),
   );
   const allBuilds = builds ?? [];
   const incompleteBuilds = allBuilds.filter((build) => build.status !== "COMPLETED");

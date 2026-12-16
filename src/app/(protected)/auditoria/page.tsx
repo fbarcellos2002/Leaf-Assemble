@@ -55,7 +55,10 @@ export default async function AuditPage({ searchParams }: Props) {
   const { data: actors } = actorIds.length
     ? await supabase.from("profiles").select("id, name, email").in("id", actorIds)
     : { data: [] };
-  const actorById = new Map((actors ?? []).map((actor) => [actor.id, actor]));
+  const actorRows = (actors ?? []) as Array<{ id: string; name: string; email: string }>;
+  const actorById = new Map<string, { id: string; name: string; email: string }>(
+    actorRows.map((actor) => [actor.id, actor]),
+  );
 
   return (
     <div className="page-stack">
