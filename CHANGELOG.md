@@ -6,7 +6,7 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ### Adicionado
 
-- **Catálogo de referência pronto no Supabase (`public.hardware_catalog`) e busca com autopreenchimento em `/estoque/novo`:** 412 modelos reais curados nas 8 categorias (incluindo marcas e linhas comuns no Brasil), índice trigram GIN (`pg_trgm`) para busca multi-termo instantânea, detecção automática de peças já cadastradas no estoque (evitando duplicidade) e preenchimento da ficha técnica em 1 clique (`src/app/api/catalog/search/route.ts`, `src/lib/inventory/catalog.ts` e `src/lib/inventory/catalog.test.ts`).
+- **Catálogo de referência pronto no Supabase (`public.hardware_catalog`) e busca com autopreenchimento em `/estoque/novo`:** 733 modelos reais curados nas 8 categorias — cobrindo gerações atuais, gerações antigas/legado, plataformas workstation/HEDT (Xeon X58/X79/X99, Core X, Threadripper e Quadro) e todos os 26 sockets Intel e AMD (incluindo marcas e linhas comuns no Brasil), índice trigram GIN (`pg_trgm`) para busca multi-termo instantânea, detecção automática de peças já cadastradas no estoque (evitando duplicidade) e preenchimento da ficha técnica em 1 clique (`src/app/api/catalog/search/route.ts`, `src/lib/inventory/catalog.ts`, `src/lib/inventory/catalog.test.ts` e migrations `20261217100000_hardware_reference_catalog.sql`, `20261217100100_seed_hardware_catalog.sql` e `20261217110000_seed_hardware_catalog_legacy_and_full.sql`).
 
 ### Alterado
 
