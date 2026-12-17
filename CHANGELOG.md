@@ -6,6 +6,16 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 _Nenhuma alteração pendente._
 
+## [1.1.1] - 2026-12-17
+
+### Adicionado
+
+- **Ecossistema Intel Xeon completo no catálogo (`public.hardware_catalog`):** adiciona +164 modelos (elevando o catálogo para **1.101 modelos reais**), cobrindo processadores Xeon `LGA 775` (X3220/X3360/E5450/X5460), `LGA 1156` (X34xx), `LGA 1366` (E56xx/L5640/X56xx/W3xxx), `LGA 1155` (E3 v1/v2), `LGA 1150` (E3 v3), `LGA 1151` (E3 v5/v6 e E-2100/2200), `LGA 1200` (W-1200/1300), `LGA 2011` (E5-1600/2600 v1/v2), `LGA 2011-v3` (E5-1600/2600 v3/v4 até 22C/44T) e `LGA 2066` (W-2100/2200), além de 26 placas-mãe Xeon (`X58`/`X79`/`X99`/`C236`/`C246`/`W480`/`C422` de Machinist, Huananzhi, Qiyida, Kllisre, Atermiter, Soyo, Jingsha e ASUS WS, incluindo placas de 8 slots RAM), memórias `DDR3`/`DDR4` ECC REG e coolers de kit Xeon (`Snowman MT4`/`MT6`, `Aigo ICE400SE`, `Rise Mode G800`, `Wovibo`) via migration `20261217130000_seed_hardware_catalog_xeon_ecosystem.sql`.
+
+### Corrigido
+
+- **Consolidação automática de lotes sem identificação (`lot_code IS NULL`):** cria índice único parcial `component_lots_single_unidentified_idx`, consolida lotes `"Sem identificação"` duplicados já existentes (preservando vínculos em `build_components`) e atualiza `admin_receive_stock` para somar novas entradas sem código no mesmo lote único `"Sem identificação"` (migration `20261217131000_merge_unidentified_component_lots.sql`).
+
 ## [1.1.0] - 2026-12-17
 
 ### Adicionado
