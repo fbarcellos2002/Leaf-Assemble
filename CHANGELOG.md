@@ -4,6 +4,10 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ## Não lançado
 
+_Nenhuma alteração pendente._
+
+## [1.1.0] - 2026-12-17
+
 ### Adicionado
 
 - **Catálogo de referência pronto no Supabase (`public.hardware_catalog`) e busca com autopreenchimento em `/estoque/novo`:** 938 modelos reais curados nas 8 categorias — cobrindo gerações atuais, gerações antigas/legado em todos os tipos de peça (CPUs, placas-mãe, memórias `DDR2`/`DDR3`/`DDR3L`/ECC/`DDR4` iniciais, HDs `SATA`/`SATA II`/`SATA III`, SSDs clássicos, GPUs `PCIe 1.0–5.0`/Quadro/FirePro, fontes `ATX`/`TFX`/`SFX`, gabinetes clássicos/office e coolers box/clássicos), plataformas workstation/HEDT e todos os 26 sockets Intel e AMD, com índice trigram GIN (`pg_trgm`) para busca multi-termo instantânea (`src/app/api/catalog/search/route.ts`, `src/lib/inventory/catalog.ts`, `src/lib/inventory/catalog.test.ts` e migrations `20261217100000_hardware_reference_catalog.sql`, `20261217100100_seed_hardware_catalog.sql`, `20261217110000_seed_hardware_catalog_legacy_and_full.sql` e `20261217120000_seed_hardware_catalog_legacy_components.sql`).
@@ -11,8 +15,9 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ### Alterado
 
+- **Montador 2D reconstruído com precisão estrutural (`src/app/(protected)/builds/[id]/build-assembly.tsx`):** novo corte lateral técnico em escala proporcional aos formatos reais de placa-mãe (`XL-ATX`, `E-ATX`, `ATX`, `m-ATX`, `Mini-DTX`, `Mini-ITX`) e gabinete (`Full Tower`, `Mid Tower`, `Mini Tower`, `Compact SFF`), com espelho traseiro alinhado à parede do gabinete, ventoinhas frontais e traseira em perfil lateral real, GPU em perfil lateral real (backplate metálico, aletas do dissipador, bracket PCIe alinhado ao chassi, conector de energia e comprimento proporcional à classe), 4 geometrias de cooler (Box/Stock, Torre Air Cooler com heatpipes + fan lateral, Water Cooler AIO com radiador superior e Custom Loop), suporte visual a bancos quad-channel de 8 slots RAM, diferenciação física entre SSDs `M.2`, SSDs `2.5"` na bandeja e HDs `3.5"` na gaiola inferior, fontes `ATX`/`SFX`/`TFX` em escala, controles opcionais de **Cabeamento** e **Fluxo de ar** e linhas-guia sem cruzamento.
+- **Aba de Estoque (`/estoque`) redesenhada com categorias, gráfico e lista de pesquisa:** substitui a grade fixa por um painel de categorias no padrão do Dashboard (`stock-category-card`); clicar em uma categoria abre o **gráfico de distribuição** (barras ranqueadas de quais modelos têm mais unidades em estoque + anel SVG de disponíveis vs. reservadas) e a lista clicável de peças da categoria; a pesquisa exibe instantaneamente uma **lista filtrada** cujo clique abre diretamente as especificações técnicas e lotes da peça (`src/app/(protected)/estoque/inventory-browser.tsx`, `src/app/(protected)/estoque/page.tsx` e `src/app/globals.css`).
 - **Identidade visual equilibrada e modo escuro corrigido:** combina o padrão visual refinado com barra lateral verde-floresta mais compacta (`216px`), menu **Conta** centralizado na barra lateral, script anti-flash para tema escuro em todas as rotas (inclusive login e redefinição de senha), contraste ajustado em selects/modais/botões e **Dashboard** redesenhado com indicadores mais compactos, panorama visual por categoria com barras de saldo e lista de montagens recentes.
-- **Montador 2D redesenhado e responsivo:** novo diagrama interativo estilo Gunsmith (inspirado em Arena Breakout) com gabinete em corte anatômico, placa-mãe escalada por formato (`XL-ATX` a `Mini-ITX`), diferenciação visual de Air Cooler e Water Cooler AIO, slots DIMM/M.2/SATA/PCIe reais, linhas-guia sem cruzamento e layout mobile dedicado.
 - **Cadastros de componentes simplificados:** corrige rótulos duplicados ou confusos (`VRAM (GB)`, `Capacidade (GB)`, `Tipo de memória` em RAM, `Frequência máxima de memória` em placa-mãe e `Micro-ATX (m-ATX)` em gabinetes), separa especificações opcionais em bloco recolhível, inclui `DDR2` em CPUs, remove opções fora de escopo desktop (`LPDDR*`, `USB` em armazenamento interno) e exibe contagens por interface na ficha técnica da placa-mãe.
 
 ### Corrigido

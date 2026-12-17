@@ -1082,16 +1082,19 @@
   /* Compact inventory category tiles */
   .stock-category-card {
     display: flex;
+    width: 100%;
     flex-direction: column;
     gap: 7px;
     padding: 11px 13px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface-soft);
+    cursor: pointer;
     text-decoration: none;
     transition:
       border-color 140ms ease,
       background 140ms ease,
+      box-shadow 140ms ease,
       transform 140ms ease;
   }
 
@@ -1101,6 +1104,12 @@
     transform: translateY(-1px);
   }
 
+  .stock-category-card.is-selected {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
   .stock-bar-track {
     display: flex;
     height: 6px;
@@ -1108,6 +1117,79 @@
     overflow: hidden;
     border-radius: 999px;
     background: var(--line);
+  }
+
+  /* Interactive inventory list & ranked category stock chart */
+  .inventory-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .inventory-list-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 20px;
+    border-top: 1px solid var(--line-soft);
+    background: var(--surface);
+    text-decoration: none;
+    transition:
+      background 130ms ease,
+      border-color 130ms ease;
+  }
+
+  .inventory-list-row:first-child {
+    border-top: 0;
+  }
+
+  .inventory-list-row:hover {
+    background: var(--surface-soft);
+  }
+
+  @media (min-width: 640px) {
+    .inventory-list-row {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+  }
+
+  .stock-chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 11px;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    background: var(--surface-soft);
+    text-decoration: none;
+    transition:
+      border-color 140ms ease,
+      background 140ms ease,
+      transform 140ms ease;
+  }
+
+  .stock-chart-row:hover {
+    border-color: var(--field-focus-border);
+    background: var(--surface);
+    transform: translateY(-1px);
+  }
+
+  .stock-chart-track {
+    display: flex;
+    height: 9px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--line);
+  }
+
+  .stock-donut-card {
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-soft);
   }
 
   .dashboard-grid {
