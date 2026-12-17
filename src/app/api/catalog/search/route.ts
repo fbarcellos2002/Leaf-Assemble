@@ -108,7 +108,8 @@ export async function GET(request: NextRequest) {
         const haystack = [row.manufacturer, row.name ?? "", row.model, row.description ?? ""]
           .join(" ")
           .toLocaleLowerCase("pt-BR");
-        return tokens.every((token) => haystack.includes(token));
+        const compactHaystack = haystack.replace(/\s+/g, "");
+        return tokens.every((token) => haystack.includes(token) || compactHaystack.includes(token));
       })
       .slice(0, 6)
       .flatMap((row) => {

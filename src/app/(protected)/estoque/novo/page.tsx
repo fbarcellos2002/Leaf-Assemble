@@ -1,18 +1,28 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { z } from "zod";
 
 import { requireAdminProfile } from "@/lib/auth/profile";
+import { formatComponentTitle } from "@/lib/inventory/relations";
 import { socketChoicesByManufacturer as defaultSocketChoices } from "@/lib/inventory/specs";
 import { createClient } from "@/lib/supabase/server";
 
-import { createComponent } from "../actions";
+import { createComponent, quickAddStock } from "../actions";
 import { ComponentForm } from "../component-form";
 
 export const metadata: Metadata = {
   title: "Cadastrar componente",
 };
 
-type Props = { searchParams: Promise<{ error?: string; created?: string }> };
+type Props = {
+  searchParams: Promise<{
+    error?: string;
+    created?: string;
+    added?: string;
+    qty?: string;
+    componentId?: string;
+  }>;
+};
 
 const errors: Record<string, string> = {
   "invalid-input": "Confira os campos obrigatórios e os valores informados.",
@@ -23,16 +33,30 @@ const errors: Record<string, string> = {
 
 export default async function NewComponentPage({ searchParams }: Props) {
   await requireAdminProfile();
-  const { error, created } = await searchParams;
+  const { error, created, added, qty, componentId } = await searchParams;
   const supabase = await createClient();
-  const [{ data: socketRows }, { count: catalogCount }] = await Promise.all([
+  const validAddedId = added === "1" && componentId && z.uuid().safeParse(componentId).success ? componentId : null;
+  const parsedAddedQty = qty && /^\d+$/.test(qty) ? Number(qty) : null;
+
+  const [{ data: socketRows }, { count: catalogCount }, addedComponentResult] = await Promise.all([
     supabase
       .from("socket_catalog")
       .select("manufacturer, socket")
       .order("manufacturer")
       .order("sort_order"),
     supabase.from("hardware_catalog").select("id", { count: "exact", head: true }),
+    validAddedId
+      ? supabase
+          .from("components")
+          .select("id, category, manufacturer, name, model, description")
+          .eq("id", validAddedId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+
+  const addedComponentTitle = addedComponentResult.data
+    ? formatComponentTitle(addedComponentResult.data)
+    : null;
 
   const socketChoices: { Intel: string[]; AMD: string[] } = { Intel: [], AMD: [] };
   for (const row of (socketRows ?? []) as Array<{ manufacturer: string; socket: string }>) {
@@ -78,6 +102,31 @@ export default async function NewComponentPage({ searchParams }: Props) {
             </Link>
           </div>
         </section>
+      ) : added === "1" ? (
+        <section className="panel panel-padded border-[var(--accent)] bg-[var(--accent-bg)]">
+          <p role="status" className="text-base font-bold text-[var(--accent-text)]">
+            {parsedAddedQty
+              ? `Soma confirmada: +${parsedAddedQty} ${parsedAddedQty === 1 ? "unidade adicionada" : "unidades adicionadas"}`
+              : "Quantidade adicionada com sucesso"}
+            {addedComponentTitle ? ` em ${addedComponentTitle}.` : " à peça existente."}
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-soft)]">
+            O estoque e o registro de auditoria foram atualizados sem duplicar o cadastro.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {validAddedId ? (
+              <Link className="button button-primary" href={`/estoque/${validAddedId}`}>
+                Ver peça e lotes
+              </Link>
+            ) : null}
+            <Link className="button button-secondary" href="/estoque/novo">
+              Cadastrar ou somar outra peça
+            </Link>
+            <Link className="button button-secondary" href="/estoque">
+              Retornar ao estoque
+            </Link>
+          </div>
+        </section>
       ) : (
         <>
           {error ? (
@@ -88,6 +137,7 @@ export default async function NewComponentPage({ searchParams }: Props) {
           <ComponentForm
             action={createComponent}
             catalogCount={catalogCount ?? 0}
+            quickAddAction={quickAddStock}
             socketChoicesByManufacturer={socketChoices}
           />
         </>

@@ -25,10 +25,12 @@ import {
   storageInterfaceRequiresSsd,
 } from "@/lib/inventory/specs";
 
-type FormState = { error: "invalid-input" | "invalid-specs" | "save-failed" | null; detail?: string };
+import type { CreateComponentState, QuickAddStockState } from "./actions";
+
 type SocketOptions = { Intel: readonly string[]; AMD: readonly string[] };
 type Props = {
-  action: (state: FormState, formData: FormData) => Promise<FormState>;
+  action: (state: CreateComponentState, formData: FormData) => Promise<CreateComponentState>;
+  quickAddAction: (state: QuickAddStockState, formData: FormData) => Promise<QuickAddStockState>;
   socketChoicesByManufacturer?: SocketOptions;
   catalogCount?: number;
 };
@@ -47,13 +49,204 @@ const categoriesWithoutModelInput = new Set<ComponentCategory>([
   "CPU_COOLER",
 ]);
 
+type InlineQuickAddProps = {
+  action: (state: QuickAddStockState, formData: FormData) => Promise<QuickAddStockState>;
+  componentId: string;
+  category: ComponentCategory;
+  available: number;
+  initialQuantity: number;
+  wasZeroRequested?: boolean;
+  initialLotCode?: string | null;
+  initialLotNoInformation?: boolean;
+  initialNotes?: string;
+  onCancel?: () => void;
+};
+
+function InlineQuickAddForm({
+  action,
+  componentId,
+  category,
+  available,
+  initialQuantity,
+  wasZeroRequested = false,
+  initialLotCode = "",
+  initialLotNoInformation = false,
+  initialNotes = "",
+  onCancel,
+}: InlineQuickAddProps) {
+  const [state, formAction, isPending] = useActionState(action, { error: null });
+  const [qty, setQty] = useState(String(Math.max(1, initialQuantity)));
+  const isRam = category === "RAM";
+  const supportsOptionalLot = optionalLotCategories.has(category);
+  const [lotNoInfo, setLotNoInfo] = useState(
+    isRam ? initialLotNoInformation || !initialLotCode || initialLotCode === "Sem Informação" : false,
+  );
+  const [lotCode, setLotCode] = useState(
+    initialLotCode && initialLotCode !== "Sem Informação" ? initialLotCode : "",
+  );
+  const [notes, setNotes] = useState(initialNotes);
+  const [showOptionalLot, setShowOptionalLot] = useState(Boolean(initialLotCode || initialNotes));
+
+  const parsedQty = Number.isInteger(Number(qty)) && Number(qty) > 0 ? Number(qty) : 0;
+
+  return (
+    <form
+      action={formAction}
+      className="mt-3 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-3"
+    >
+      <input name="componentId" type="hidden" value={componentId} />
+      <input name="category" type="hidden" value={category} />
+
+      {wasZeroRequested ? (
+        <p className="text-[11px] font-medium text-[var(--amber-800)]">
+          A quantidade inicial informada estava em 0. Defina quantas unidades deseja somar a esta
+          peça.
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="leaf-label w-36">
+          Quantidade a somar
+          <input
+            className="leaf-input h-9"
+            max="100000"
+            min="1"
+            name="quantity"
+            onChange={(event) => setQty(event.target.value)}
+            onWheel={(event) => event.currentTarget.blur()}
+            required
+            step="1"
+            type="number"
+            value={qty}
+          />
+        </label>
+
+        <div className="flex flex-col justify-center pb-1.5 text-xs text-[var(--muted)] tabular-nums">
+          <span>
+            Disponível atual: <strong className="text-[var(--ink-strong)]">{available}</strong>
+            {parsedQty > 0 ? (
+              <>
+                {" → "}
+                <strong className="text-[var(--accent-text)]">
+                  {available + parsedQty} após somar +{parsedQty}
+                </strong>
+              </>
+            ) : null}
+          </span>
+        </div>
+      </div>
+
+      {isRam ? (
+        <div className="grid gap-2 sm:grid-cols-2 sm:items-end">
+          <input name="lotNoInformation" type="hidden" value={lotNoInfo ? "true" : "false"} />
+          {lotNoInfo ? (
+            <input name="lotCode" type="hidden" value="Sem Informação" />
+          ) : (
+            <label className="leaf-label">
+              Código do lote (RAM)
+              <input
+                className="leaf-input h-9"
+                maxLength={80}
+                name="lotCode"
+                onChange={(event) => setLotCode(event.target.value)}
+                required
+                value={lotCode}
+              />
+            </label>
+          )}
+          <label className="flex w-fit cursor-pointer items-center gap-2 pb-1.5 text-xs font-medium text-[var(--ink-soft)]">
+            <input
+              checked={lotNoInfo}
+              className="size-4 accent-[var(--green-700)]"
+              onChange={(event) => setLotNoInfo(event.target.checked)}
+              type="checkbox"
+            />
+            Lote sem informação
+          </label>
+        </div>
+      ) : null}
+
+      {supportsOptionalLot ? (
+        <div className="space-y-2">
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--ink-soft)]">
+            <input
+              checked={showOptionalLot}
+              className="size-4 accent-[var(--green-700)]"
+              onChange={(event) => setShowOptionalLot(event.target.checked)}
+              type="checkbox"
+            />
+            Informar lote ou observações (opcional)
+          </label>
+          {showOptionalLot ? (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <label className="leaf-label">
+                Código do lote (opcional)
+                <input
+                  className="leaf-input h-9"
+                  maxLength={80}
+                  name="lotCode"
+                  onChange={(event) => setLotCode(event.target.value)}
+                  value={lotCode}
+                />
+              </label>
+              <label className="leaf-label">
+                Observações (opcional)
+                <input
+                  className="leaf-input h-9"
+                  maxLength={500}
+                  name="notes"
+                  onChange={(event) => setNotes(event.target.value)}
+                  value={notes}
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {state.error ? (
+        <p role="alert" className="alert-banner alert-error !py-2 text-xs">
+          {state.error}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button
+          className="button button-primary min-h-9 px-4 text-xs"
+          disabled={isPending || parsedQty <= 0}
+          type="submit"
+        >
+          {isPending
+            ? "Somando…"
+            : parsedQty > 0
+              ? `Confirmar e somar +${parsedQty} ${parsedQty === 1 ? "unidade" : "unidades"}`
+              : "Confirmar soma"}
+        </button>
+        {onCancel ? (
+          <button
+            className="button button-secondary min-h-9 px-3 text-xs"
+            disabled={isPending}
+            onClick={onCancel}
+            type="button"
+          >
+            Cancelar
+          </button>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
 export function ComponentForm({
   action,
+  quickAddAction,
   socketChoicesByManufacturer = defaultSocketChoices,
   catalogCount = 0,
 }: Props) {
   const [formState, formAction, isPending] = useActionState(action, { error: null });
   const formRef = useRef<HTMLFormElement>(null);
+  const duplicatePanelRef = useRef<HTMLElement>(null);
+  const duplicateResolutionRef = useRef<HTMLInputElement>(null);
   const searchTimerRef = useRef<number | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const [category, setCategory] = useState<ComponentCategory>("CPU");
@@ -82,6 +275,8 @@ export function ComponentForm({
     catalog: [],
   });
   const [appliedTemplateLabel, setAppliedTemplateLabel] = useState<string | null>(null);
+  const [quickAddTargetId, setQuickAddTargetId] = useState<string | null>(null);
+  const [dismissedDuplicateKey, setDismissedDuplicateKey] = useState<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -89,6 +284,14 @@ export function ComponentForm({
       searchAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (formState.error === "duplicate-found" && formState.submissionKey) {
+      window.requestAnimationFrame(() => {
+        duplicatePanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+  }, [formState.error, formState.submissionKey]);
 
   function scheduleCatalogSearch(
     nextQuery: string,
@@ -899,53 +1102,24 @@ export function ComponentForm({
     );
   }
 
-  return (
-    <form
-      action={formAction}
-      className="space-y-5"
-      noValidate
-      onSubmit={(event) => {
-        const missing = missingRequiredFields();
-        if (!missing.length) {
-          setInvalidFields(new Set());
-          return;
-        }
-        event.preventDefault();
-        setInvalidFields(new Set(missing));
-        const hasOptionalInvalid = specFields[category].some(
-          (field) => !isSpecFieldRequired(field) && missing.includes(`spec_${field.key}`),
-        );
-        if (hasOptionalInvalid) setShowOptionalSpecs(true);
-        window.requestAnimationFrame(() => {
-          const firstInvalid = [
-            ...(formRef.current?.querySelectorAll<HTMLElement>("[data-required-field]") ?? []),
-          ].find((element) => element.dataset.requiredField === missing[0]);
-          firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
-          firstInvalid
-            ?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button")
-            ?.focus({ preventScroll: true });
-        });
-      }}
-      ref={formRef}
-    >
-      {formState.error ? (
-        <p role="alert" className="alert-banner alert-error">
-          {formState.error === "invalid-input"
-            ? "Confira os campos obrigatórios e os valores informados. Os dados preenchidos foram mantidos."
-            : formState.error === "invalid-specs"
-              ? "Revise as especificações técnicas. Os dados preenchidos foram mantidos."
-              : `Não foi possível cadastrar a peça. ${formState.detail ?? "Os dados preenchidos foram mantidos; tente novamente."}`}
-        </p>
-      ) : null}
+  const activeDuplicates =
+    formState.error === "duplicate-found" &&
+    formState.duplicates?.length &&
+    formState.submissionKey !== dismissedDuplicateKey
+      ? formState.duplicates
+      : null;
+  const hasExactDuplicate = Boolean(activeDuplicates?.some((item) => item.exactMatch));
 
+  return (
+    <div className="space-y-5">
       <section className="panel panel-padded">
         <div className="panel-heading">
           <div>
             <p className="panel-kicker">AUTOPREENCHIMENTO</p>
             <h2>Buscar peça pronta no catálogo</h2>
             <p className="panel-subtitle">
-              Pesquise por modelo, socket ou especificação para preencher a ficha em 1 clique — sem
-              misturar com o seu estoque real.
+              Pesquise por modelo, socket ou especificação para preencher a ficha em 1 clique — ou
+              somar quantidade direto em uma peça já cadastrada.
             </p>
           </div>
           {catalogCount > 0 ? (
@@ -965,6 +1139,7 @@ export function ComponentForm({
               onChange={(event) => {
                 const next = event.target.value;
                 setCatalogQuery(next);
+                setQuickAddTargetId(null);
                 scheduleCatalogSearch(next, searchAllCategories, category);
               }}
               onKeyDown={(event) => {
@@ -975,7 +1150,7 @@ export function ComponentForm({
                   setCatalogOpen(false);
                 }
               }}
-              placeholder="Ex.: Ryzen 5 5600, i5 12400F, B550M, H61, RTX 4060, NV2 1TB, Corsair 650W…"
+              placeholder="Ex.: Ryzen 5 5600, i5 12400F, DDR3 8GB, B550M, H61, RTX 4060, NV2 1TB…"
               type="search"
               value={catalogQuery}
             />
@@ -1024,7 +1199,10 @@ export function ComponentForm({
           {catalogOpen ? (
             <button
               className="ml-auto text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--ink-strong)]"
-              onClick={() => setCatalogOpen(false)}
+              onClick={() => {
+                setCatalogOpen(false);
+                setQuickAddTargetId(null);
+              }}
               type="button"
             >
               Fechar resultados
@@ -1051,50 +1229,77 @@ export function ComponentForm({
                       Já cadastrado no seu estoque ({catalogResults.inventory.length})
                     </p>
                     <div className="grid gap-2">
-                      {catalogResults.inventory.map((item: InventoryMatch) => (
-                        <div
-                          key={item.id}
-                          className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 sm:flex-row sm:items-center"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="status-pill status-warning !px-2 !py-0.5 !text-[10px]">
-                                {categoryShortLabels[item.category]}
-                              </span>
-                              <span className="truncate text-xs font-bold text-[var(--ink-strong)]">
-                                {item.title}
-                              </span>
+                      {catalogResults.inventory.map((item: InventoryMatch) => {
+                        const isQuickAddOpen = quickAddTargetId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3"
+                          >
+                            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="status-pill status-warning !px-2 !py-0.5 !text-[10px]">
+                                    {categoryShortLabels[item.category]}
+                                  </span>
+                                  <span className="truncate text-xs font-bold text-[var(--ink-strong)]">
+                                    {item.title}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
+                                  {item.available} disponível(is) · {item.reserved} reservada(s) no
+                                  seu estoque
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                <button
+                                  className="button button-primary min-h-8 px-3 text-xs"
+                                  onClick={() =>
+                                    setQuickAddTargetId(isQuickAddOpen ? null : item.id)
+                                  }
+                                  type="button"
+                                >
+                                  <Icon name="plus" size={13} />
+                                  {isQuickAddOpen ? "Ocultar soma" : "Adicionar quantidade"}
+                                </button>
+                                <Link
+                                  className="button button-secondary min-h-8 px-3 text-xs"
+                                  href={`/estoque/${item.id}`}
+                                >
+                                  Adicionar lote →
+                                </Link>
+                                <button
+                                  className="px-1.5 text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink-strong)] hover:underline"
+                                  onClick={() =>
+                                    applyTemplate({
+                                      category: item.category,
+                                      manufacturer: item.manufacturer,
+                                      model: item.model,
+                                      specs: item.specs,
+                                      label: item.title,
+                                    })
+                                  }
+                                  type="button"
+                                >
+                                  Usar como base
+                                </button>
+                              </div>
                             </div>
-                            <p className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
-                              {item.available} disponível(is) · {item.reserved} reservada(s) no seu
-                              estoque
-                            </p>
+
+                            {isQuickAddOpen ? (
+                              <InlineQuickAddForm
+                                key={`search-quick-add-${item.id}`}
+                                action={quickAddAction}
+                                available={item.available}
+                                category={item.category}
+                                componentId={item.id}
+                                initialQuantity={1}
+                                onCancel={() => setQuickAddTargetId(null)}
+                              />
+                            ) : null}
                           </div>
-                          <div className="flex shrink-0 flex-wrap items-center gap-2">
-                            <Link
-                              className="button button-primary min-h-8 px-3 text-xs"
-                              href={`/estoque/${item.id}`}
-                            >
-                              Adicionar lote →
-                            </Link>
-                            <button
-                              className="button button-secondary min-h-8 px-2.5 text-xs"
-                              onClick={() =>
-                                applyTemplate({
-                                  category: item.category,
-                                  manufacturer: item.manufacturer,
-                                  model: item.model,
-                                  specs: item.specs,
-                                  label: item.title,
-                                })
-                              }
-                              type="button"
-                            >
-                              Usar como base
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : null}
@@ -1178,6 +1383,151 @@ export function ComponentForm({
           </div>
         ) : null}
       </section>
+
+      {formState.error && formState.error !== "duplicate-found" ? (
+        <p role="alert" className="alert-banner alert-error">
+          {formState.error === "invalid-input"
+            ? "Confira os campos obrigatórios e os valores informados. Os dados preenchidos foram mantidos."
+            : formState.error === "invalid-specs"
+              ? "Revise as especificações técnicas. Os dados preenchidos foram mantidos."
+              : `Não foi possível cadastrar a peça. ${formState.detail ?? "Os dados preenchidos foram mantidos; tente novamente."}`}
+        </p>
+      ) : null}
+
+      {activeDuplicates ? (
+        <section
+          aria-live="polite"
+          className="panel panel-padded border-[var(--amber-800)] bg-[var(--amber-100)]"
+          ref={duplicatePanelRef}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold tracking-wider text-[var(--amber-800)] uppercase">
+                JÁ CADASTRADO NO SEU ESTOQUE
+              </p>
+              <h2 className="mt-1 text-base font-bold text-[var(--ink-strong)]">
+                Deseja somar a quantidade na peça existente?
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-[var(--ink-soft)]">
+                {hasExactDuplicate
+                  ? "Encontramos uma peça idêntica já registrada no seu estoque. Confirme abaixo para somar a quantidade nela ou abra a tela de lotes — assim evitamos cadastros duplicados."
+                  : "Encontramos uma peça equivalente já registrada no seu estoque. Confirme se deseja somar a quantidade nela ou crie um novo cadastro separado."}
+              </p>
+            </div>
+            <button
+              className="text-xs font-semibold text-[var(--ink-soft)] underline hover:text-[var(--ink-strong)]"
+              onClick={() => setDismissedDuplicateKey(formState.submissionKey ?? null)}
+              type="button"
+            >
+              Voltar e editar
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-3">
+            {activeDuplicates.map((dup) => (
+              <div
+                key={dup.id}
+                className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3.5"
+              >
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="status-pill status-warning !px-2 !py-0.5 !text-[10px]">
+                        {categoryShortLabels[dup.category]}
+                      </span>
+                      <span className="text-xs font-bold text-[var(--ink-strong)]">
+                        {dup.title}
+                      </span>
+                      <span className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--muted)]">
+                        {dup.exactMatch ? "Mesma peça" : "Modelo equivalente"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
+                      {dup.available} disponível(is) · {dup.reserved} reservada(s) no seu estoque
+                    </p>
+                  </div>
+                  <Link
+                    className="button button-secondary min-h-8 shrink-0 px-3 text-xs"
+                    href={`/estoque/${dup.id}`}
+                  >
+                    Adicionar lote →
+                  </Link>
+                </div>
+
+                <InlineQuickAddForm
+                  key={`dup-quick-add-${dup.id}-${formState.submissionKey ?? 0}`}
+                  action={quickAddAction}
+                  available={dup.available}
+                  category={dup.category}
+                  componentId={dup.id}
+                  initialLotCode={formState.requestedLotCode ?? ""}
+                  initialLotNoInformation={Boolean(formState.requestedLotNoInformation)}
+                  initialNotes={formState.requestedNotes ?? ""}
+                  initialQuantity={Math.max(1, formState.requestedQuantity ?? 1)}
+                  wasZeroRequested={(formState.requestedQuantity ?? 0) === 0}
+                />
+              </div>
+            ))}
+          </div>
+
+          {!hasExactDuplicate ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line-soft)] pt-3">
+              <p className="text-xs text-[var(--ink-soft)]">
+                Se for uma variante diferente (por exemplo, outro submodelo ou revisão), você pode
+                cadastrar separadamente.
+              </p>
+              <button
+                className="button button-secondary min-h-9 px-3.5 text-xs"
+                disabled={isPending}
+                onClick={() => {
+                  if (!duplicateResolutionRef.current || !formRef.current) return;
+                  duplicateResolutionRef.current.value = "confirm-create";
+                  formRef.current.requestSubmit();
+                  window.requestAnimationFrame(() => {
+                    if (duplicateResolutionRef.current) {
+                      duplicateResolutionRef.current.value = "";
+                    }
+                  });
+                }}
+                type="button"
+              >
+                Cadastrar como novo item separado
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <form
+        action={formAction}
+        className="space-y-5"
+        noValidate
+        onSubmit={(event) => {
+          const missing = missingRequiredFields();
+          if (!missing.length) {
+            setInvalidFields(new Set());
+            return;
+          }
+          if (duplicateResolutionRef.current) duplicateResolutionRef.current.value = "";
+          event.preventDefault();
+          setInvalidFields(new Set(missing));
+          const hasOptionalInvalid = specFields[category].some(
+            (field) => !isSpecFieldRequired(field) && missing.includes(`spec_${field.key}`),
+          );
+          if (hasOptionalInvalid) setShowOptionalSpecs(true);
+          window.requestAnimationFrame(() => {
+            const firstInvalid = [
+              ...(formRef.current?.querySelectorAll<HTMLElement>("[data-required-field]") ?? []),
+            ].find((element) => element.dataset.requiredField === missing[0]);
+            firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+            firstInvalid
+              ?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button")
+              ?.focus({ preventScroll: true });
+          });
+        }}
+        ref={formRef}
+      >
+        <input defaultValue="" name="duplicateResolution" ref={duplicateResolutionRef} type="hidden" />
 
       <div className="max-w-md">
         <label className="leaf-label" htmlFor="component-category">
@@ -1571,6 +1921,7 @@ export function ComponentForm({
           </Link>
         </div>
       </div>
-    </form>
+      </form>
+    </div>
   );
 }

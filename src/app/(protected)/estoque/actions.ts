@@ -6,8 +6,10 @@ import { z } from "zod";
 
 import { requireAdminProfile } from "@/lib/auth/profile";
 import { generateComponentDescription } from "@/lib/inventory/description";
+import { formatComponentTitle } from "@/lib/inventory/relations";
 import {
   componentCategorySchema,
+  type ComponentCategory,
   getProcessorGeneration,
   manufacturerChoices,
   parseComponentSpecs,
@@ -28,7 +30,42 @@ const componentFieldsSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 });
 
-export type CreateComponentState = { error: "invalid-input" | "invalid-specs" | "save-failed" | null; detail?: string };
+export type DuplicateComponentCandidate = {
+  id: string;
+  category: ComponentCategory;
+  title: string;
+  available: number;
+  reserved: number;
+  exactMatch: boolean;
+};
+
+export type CreateComponentState = {
+  error: "invalid-input" | "invalid-specs" | "duplicate-found" | "save-failed" | null;
+  detail?: string;
+  duplicates?: DuplicateComponentCandidate[];
+  requestedQuantity?: number;
+  requestedLotCode?: string | null;
+  requestedLotNoInformation?: boolean;
+  requestedNotes?: string;
+  submissionKey?: number;
+};
+
+export type QuickAddStockState = {
+  error: string | null;
+  componentId?: string;
+};
+
+type DuplicateRpcRow = {
+  id: string;
+  category: string;
+  manufacturer: string;
+  name: string | null;
+  model: string;
+  description: string | null;
+  available_quantity: number | null;
+  reserved_quantity: number | null;
+  exact_match: boolean;
+};
 
 export async function createComponent(_state: CreateComponentState, formData: FormData): Promise<CreateComponentState> {
   await requireAdminProfile();
@@ -184,8 +221,54 @@ export async function createComponent(_state: CreateComponentState, formData: Fo
   const storedName = effectiveModel.toLocaleLowerCase("pt-BR").startsWith(fields.data.manufacturer.toLocaleLowerCase("pt-BR"))
     ? effectiveModel
     : `${fields.data.manufacturer} ${effectiveModel}`;
+  const effectiveLotCode = category.data === "RAM"
+    ? fields.data.lotNoInformation === "true" ? "Sem Informação" : fields.data.lotCode || null
+    : category.data === "PSU" || category.data === "CASE" || category.data === "CPU_COOLER" ? null : fields.data.lotCode || null;
+  const duplicateResolution = formData.get("duplicateResolution");
 
   const supabase = await createClient();
+  const { data: duplicateRows, error: duplicateError } = await supabase.rpc("admin_find_duplicate_components", {
+    p_category: category.data,
+    p_manufacturer: fields.data.manufacturer,
+    p_model: effectiveModel,
+    p_specs: specs.data,
+  });
+
+  if (duplicateError) {
+    return {
+      error: "save-failed",
+      detail: duplicateError.message || "Não foi possível verificar duplicidade no estoque.",
+    };
+  }
+
+  const matchedDuplicates: DuplicateComponentCandidate[] = ((duplicateRows ?? []) as DuplicateRpcRow[]).flatMap((row) => {
+    const parsedCat = componentCategorySchema.safeParse(row.category);
+    if (!parsedCat.success) return [];
+    return [
+      {
+        id: row.id,
+        category: parsedCat.data,
+        title: formatComponentTitle(row),
+        available: row.available_quantity ?? 0,
+        reserved: row.reserved_quantity ?? 0,
+        exactMatch: Boolean(row.exact_match),
+      },
+    ];
+  });
+
+  const hasExactDuplicate = matchedDuplicates.some((item) => item.exactMatch);
+  if (matchedDuplicates.length > 0 && (duplicateResolution !== "confirm-create" || hasExactDuplicate)) {
+    return {
+      error: "duplicate-found",
+      duplicates: matchedDuplicates,
+      requestedQuantity: fields.data.quantity,
+      requestedLotCode: effectiveLotCode,
+      requestedLotNoInformation: fields.data.lotNoInformation === "true",
+      requestedNotes: fields.data.notes ?? "",
+      submissionKey: Date.now(),
+    };
+  }
+
   const { data: componentId, error } = await supabase.rpc("admin_create_component", {
     p_category: category.data,
     p_manufacturer: fields.data.manufacturer,
@@ -193,9 +276,7 @@ export async function createComponent(_state: CreateComponentState, formData: Fo
     p_model: effectiveModel,
     p_description: description,
     p_specs: specs.data,
-    p_lot_code: category.data === "RAM"
-      ? fields.data.lotNoInformation === "true" ? "Sem Informação" : fields.data.lotCode
-      : category.data === "PSU" || category.data === "CASE" || category.data === "CPU_COOLER" ? null : fields.data.lotCode || null,
+    p_lot_code: effectiveLotCode,
     p_quantity: fields.data.quantity,
     p_purchase_date: null,
     p_notes: fields.data.notes ?? "",
@@ -203,7 +284,74 @@ export async function createComponent(_state: CreateComponentState, formData: Fo
 
   if (error || !componentId) return { error: "save-failed", detail: error?.message ?? "O banco não retornou o identificador da peça criada." };
   revalidatePath("/estoque");
+  revalidatePath("/dashboard");
   redirect("/estoque/novo?created=1");
+}
+
+const quickAddStockSchema = z.object({
+  componentId: z.uuid(),
+  category: componentCategorySchema.optional(),
+  lotCode: z.string().trim().max(80).optional(),
+  lotNoInformation: z.string().optional(),
+  quantity: z.preprocess((value) => (value === null ? undefined : value), z.coerce.number().int().positive().max(100000)),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export async function quickAddStock(_state: QuickAddStockState, formData: FormData): Promise<QuickAddStockState> {
+  await requireAdminProfile();
+  const rawComponentId = typeof formData.get("componentId") === "string" ? String(formData.get("componentId")) : undefined;
+  const parsed = quickAddStockSchema.safeParse({
+    componentId: formData.get("componentId"),
+    category: formData.get("category") || undefined,
+    lotCode: formData.get("lotCode") ?? "",
+    lotNoInformation: formData.get("lotNoInformation") ?? "false",
+    quantity: formData.get("quantity"),
+    notes: formData.get("notes") ?? "",
+  });
+  if (!parsed.success) {
+    return {
+      error: "Informe uma quantidade inteira positiva (mínimo 1).",
+      componentId: rawComponentId,
+    };
+  }
+
+  if (
+    parsed.data.category === "RAM" &&
+    parsed.data.lotNoInformation !== "true" &&
+    !parsed.data.lotCode
+  ) {
+    return {
+      error: "Informe o código do lote da memória RAM ou marque Sem Informação.",
+      componentId: parsed.data.componentId,
+    };
+  }
+
+  const cleanLotCode =
+    parsed.data.category === "RAM"
+      ? parsed.data.lotNoInformation === "true"
+        ? "Sem Informação"
+        : parsed.data.lotCode || "Sem Informação"
+      : parsed.data.lotCode || null;
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_receive_stock", {
+    p_component_id: parsed.data.componentId,
+    p_lot_code: cleanLotCode,
+    p_quantity: parsed.data.quantity,
+    p_purchase_date: null,
+    p_notes: parsed.data.notes ?? "",
+  });
+  if (error) {
+    return {
+      error: error.message || "Não foi possível somar a quantidade no estoque.",
+      componentId: parsed.data.componentId,
+    };
+  }
+
+  revalidatePath("/estoque");
+  revalidatePath(`/estoque/${parsed.data.componentId}`);
+  revalidatePath("/dashboard");
+  redirect(`/estoque/novo?added=1&qty=${parsed.data.quantity}&componentId=${parsed.data.componentId}`);
 }
 
 const receiveStockSchema = z.object({
