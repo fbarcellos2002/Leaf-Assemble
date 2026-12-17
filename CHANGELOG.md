@@ -4,6 +4,10 @@ Este arquivo documenta mudanças relevantes por versão. O formato segue os prin
 
 ## Não lançado
 
+### Adicionado
+
+- **Catálogo de referência pronto no Supabase (`public.hardware_catalog`) e busca com autopreenchimento em `/estoque/novo`:** 412 modelos reais curados nas 8 categorias (incluindo marcas e linhas comuns no Brasil), índice trigram GIN (`pg_trgm`) para busca multi-termo instantânea, detecção automática de peças já cadastradas no estoque (evitando duplicidade) e preenchimento da ficha técnica em 1 clique (`src/app/api/catalog/search/route.ts`, `src/lib/inventory/catalog.ts` e `src/lib/inventory/catalog.test.ts`).
+
 ### Alterado
 
 - **Identidade visual equilibrada e modo escuro corrigido:** combina o padrão visual refinado com barra lateral verde-floresta mais compacta (`216px`), menu **Conta** centralizado na barra lateral, script anti-flash para tema escuro em todas as rotas (inclusive login e redefinição de senha), contraste ajustado em selects/modais/botões e **Dashboard** redesenhado com indicadores mais compactos, panorama visual por categoria com barras de saldo e lista de montagens recentes.

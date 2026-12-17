@@ -1,10 +1,18 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
+import { Icon } from "@/components/icon";
+import {
+  buildSpecFormState,
+  type CatalogMatch,
+  type CatalogSearchResponse,
+  type InventoryMatch,
+  summarizeCatalogSpecs,
+} from "@/lib/inventory/catalog";
 import { generateComponentDescription } from "@/lib/inventory/description";
-import { categoryLabels } from "@/lib/inventory/relations";
+import { categoryLabels, categoryShortLabels } from "@/lib/inventory/relations";
 import {
   componentCategories,
   type ComponentCategory,
@@ -22,6 +30,7 @@ type SocketOptions = { Intel: readonly string[]; AMD: readonly string[] };
 type Props = {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   socketChoicesByManufacturer?: SocketOptions;
+  catalogCount?: number;
 };
 
 const optionalLotCategories = new Set<ComponentCategory>([
@@ -31,9 +40,22 @@ const optionalLotCategories = new Set<ComponentCategory>([
   "STORAGE",
 ]);
 
-export function ComponentForm({ action, socketChoicesByManufacturer = defaultSocketChoices }: Props) {
+const categoriesWithoutModelInput = new Set<ComponentCategory>([
+  "RAM",
+  "STORAGE",
+  "PSU",
+  "CPU_COOLER",
+]);
+
+export function ComponentForm({
+  action,
+  socketChoicesByManufacturer = defaultSocketChoices,
+  catalogCount = 0,
+}: Props) {
   const [formState, formAction, isPending] = useActionState(action, { error: null });
   const formRef = useRef<HTMLFormElement>(null);
+  const searchTimerRef = useRef<number | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [category, setCategory] = useState<ComponentCategory>("CPU");
   const [specValues, setSpecValues] = useState<Record<string, string>>({
     integratedGraphics: "false",
@@ -49,6 +71,124 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
   const [lotNotes, setLotNotes] = useState("");
   const [showLotDetails, setShowLotDetails] = useState(false);
   const [showOptionalSpecs, setShowOptionalSpecs] = useState(false);
+
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [searchAllCategories, setSearchAllCategories] = useState(true);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogResults, setCatalogResults] = useState<CatalogSearchResponse>({
+    inventory: [],
+    catalog: [],
+  });
+  const [appliedTemplateLabel, setAppliedTemplateLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
+  function scheduleCatalogSearch(
+    nextQuery: string,
+    allCategories: boolean,
+    targetCategory: ComponentCategory,
+    immediate = false,
+  ) {
+    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+    searchAbortRef.current?.abort();
+
+    const trimmed = nextQuery.trim();
+    if (!immediate && trimmed.length < 2) {
+      setCatalogLoading(false);
+      setCatalogError(null);
+      setCatalogResults({ inventory: [], catalog: [] });
+      setCatalogOpen(false);
+      return;
+    }
+
+    setCatalogOpen(true);
+    setCatalogLoading(true);
+    setCatalogError(null);
+
+    const execute = async () => {
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      const params = new URLSearchParams();
+      if (trimmed) params.set("q", trimmed);
+      if (!allCategories) params.set("category", targetCategory);
+
+      try {
+        const response = await fetch(`/api/catalog/search?${params.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          setCatalogError("Não foi possível consultar o catálogo agora.");
+          setCatalogLoading(false);
+          return;
+        }
+        const data = (await response.json()) as CatalogSearchResponse;
+        setCatalogResults({
+          inventory: Array.isArray(data.inventory) ? data.inventory : [],
+          catalog: Array.isArray(data.catalog) ? data.catalog : [],
+        });
+        setCatalogLoading(false);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setCatalogError("Erro de conexão ao consultar o catálogo.");
+        setCatalogLoading(false);
+      }
+    };
+
+    if (immediate) {
+      void execute();
+    } else {
+      searchTimerRef.current = window.setTimeout(() => void execute(), 220);
+    }
+  }
+
+  function applyTemplate(
+    item: Pick<CatalogMatch, "category" | "manufacturer" | "model" | "specs"> & { label: string },
+  ) {
+    const nextState = buildSpecFormState(
+      item.category,
+      item.manufacturer,
+      item.specs,
+      socketChoicesByManufacturer,
+    );
+    setCategory(item.category);
+    setManufacturer(item.manufacturer);
+    setModel(categoriesWithoutModelInput.has(item.category) ? "" : item.model);
+    setSocketPlatform(nextState.socketPlatform);
+    setSpecValues(nextState.specValues);
+    setInvalidFields(new Set());
+    setAppliedTemplateLabel(item.label);
+    setCatalogOpen(false);
+  }
+
+  function clearFormToCategory(nextCategory: ComponentCategory) {
+    setCategory(nextCategory);
+    setSpecValues(
+      nextCategory === "CPU"
+        ? { integratedGraphics: "false" }
+        : nextCategory === "PSU"
+          ? { activePfc: "false" }
+          : {},
+    );
+    setManufacturer("");
+    setSocketPlatform("");
+    setModel("");
+    setQuantity("");
+    setLotCode("");
+    setLotNoInformation(false);
+    setLotNotes("");
+    setShowLotDetails(false);
+    setShowOptionalSpecs(false);
+    setInvalidFields(new Set());
+    setAppliedTemplateLabel(null);
+  }
 
   function getOptionLabel(fieldKey: string, option: string) {
     return specOptionLabels[category]?.[fieldKey]?.[option] ?? option;
@@ -798,6 +938,247 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
         </p>
       ) : null}
 
+      <section className="panel panel-padded">
+        <div className="panel-heading">
+          <div>
+            <p className="panel-kicker">AUTOPREENCHIMENTO</p>
+            <h2>Buscar peça pronta no catálogo</h2>
+            <p className="panel-subtitle">
+              Pesquise por modelo, socket ou especificação para preencher a ficha em 1 clique — sem
+              misturar com o seu estoque real.
+            </p>
+          </div>
+          {catalogCount > 0 ? (
+            <span className="status-pill status-success tabular-nums">
+              <span className="status-pill-dot" />
+              {catalogCount} modelos prontos
+            </span>
+          ) : null}
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+          <div className="relative flex-1">
+            <input
+              aria-label="Pesquisar no catálogo de referência e no estoque"
+              autoComplete="off"
+              className="leaf-input pr-9"
+              onChange={(event) => {
+                const next = event.target.value;
+                setCatalogQuery(next);
+                scheduleCatalogSearch(next, searchAllCategories, category);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  scheduleCatalogSearch(catalogQuery, searchAllCategories, category, true);
+                } else if (event.key === "Escape") {
+                  setCatalogOpen(false);
+                }
+              }}
+              placeholder="Ex.: Ryzen 5 5600, i5 12400F, B550M, H61, RTX 4060, NV2 1TB, Corsair 650W…"
+              type="search"
+              value={catalogQuery}
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">
+              <Icon name="search" size={16} />
+            </span>
+          </div>
+          <button
+            className="button button-secondary h-[40px] shrink-0 px-4 text-xs"
+            onClick={() => {
+              const nextScope = false;
+              setSearchAllCategories(nextScope);
+              scheduleCatalogSearch(catalogQuery, nextScope, category, true);
+            }}
+            type="button"
+          >
+            Ver sugestões de {categoryShortLabels[category]}
+          </button>
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <button
+            className={`leaf-chip !py-1 !text-[11px] ${searchAllCategories ? "is-active" : ""}`}
+            onClick={() => {
+              setSearchAllCategories(true);
+              if (catalogQuery.trim().length >= 2 || catalogOpen) {
+                scheduleCatalogSearch(catalogQuery, true, category, true);
+              }
+            }}
+            type="button"
+          >
+            Todas as categorias
+          </button>
+          <button
+            className={`leaf-chip !py-1 !text-[11px] ${!searchAllCategories ? "is-active" : ""}`}
+            onClick={() => {
+              setSearchAllCategories(false);
+              if (catalogQuery.trim().length >= 2 || catalogOpen) {
+                scheduleCatalogSearch(catalogQuery, false, category, true);
+              }
+            }}
+            type="button"
+          >
+            Apenas {categoryShortLabels[category]}
+          </button>
+          {catalogOpen ? (
+            <button
+              className="ml-auto text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--ink-strong)]"
+              onClick={() => setCatalogOpen(false)}
+              type="button"
+            >
+              Fechar resultados
+            </button>
+          ) : null}
+        </div>
+
+        {catalogOpen ? (
+          <div className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-3">
+            {catalogLoading ? (
+              <p className="py-3 text-center text-xs text-[var(--muted)]">Buscando no catálogo…</p>
+            ) : catalogError ? (
+              <p className="py-2 text-xs text-[var(--red-800)]">{catalogError}</p>
+            ) : catalogResults.inventory.length === 0 && catalogResults.catalog.length === 0 ? (
+              <p className="py-3 text-center text-xs text-[var(--muted)]">
+                Nenhum modelo encontrado para &ldquo;{catalogQuery.trim()}&rdquo;. Você pode
+                preencher os campos manualmente abaixo.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {catalogResults.inventory.length > 0 ? (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold tracking-wider text-[var(--amber-800)] uppercase">
+                      Já cadastrado no seu estoque ({catalogResults.inventory.length})
+                    </p>
+                    <div className="grid gap-2">
+                      {catalogResults.inventory.map((item: InventoryMatch) => (
+                        <div
+                          key={item.id}
+                          className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 sm:flex-row sm:items-center"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="status-pill status-warning !px-2 !py-0.5 !text-[10px]">
+                                {categoryShortLabels[item.category]}
+                              </span>
+                              <span className="truncate text-xs font-bold text-[var(--ink-strong)]">
+                                {item.title}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
+                              {item.available} disponível(is) · {item.reserved} reservada(s) no seu
+                              estoque
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <Link
+                              className="button button-primary min-h-8 px-3 text-xs"
+                              href={`/estoque/${item.id}`}
+                            >
+                              Adicionar lote →
+                            </Link>
+                            <button
+                              className="button button-secondary min-h-8 px-2.5 text-xs"
+                              onClick={() =>
+                                applyTemplate({
+                                  category: item.category,
+                                  manufacturer: item.manufacturer,
+                                  model: item.model,
+                                  specs: item.specs,
+                                  label: item.title,
+                                })
+                              }
+                              type="button"
+                            >
+                              Usar como base
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {catalogResults.catalog.length > 0 ? (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
+                      Catálogo de referência ({catalogResults.catalog.length} resultado
+                      {catalogResults.catalog.length === 1 ? "" : "s"})
+                    </p>
+                    <div className="grid max-h-[340px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                      {catalogResults.catalog.map((item) => {
+                        const tags = summarizeCatalogSpecs(item.category, item.specs);
+                        return (
+                          <button
+                            key={item.id}
+                            className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-left transition hover:border-[var(--field-focus-border)] hover:bg-[var(--accent-hover-bg)]"
+                            onClick={() =>
+                              applyTemplate({
+                                category: item.category,
+                                manufacturer: item.manufacturer,
+                                model: item.model,
+                                specs: item.specs,
+                                label: item.displayName,
+                              })
+                            }
+                            type="button"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="status-pill status-success !px-2 !py-0.5 !text-[10px]">
+                                  {categoryShortLabels[item.category]}
+                                </span>
+                                <span className="text-[10.5px] font-semibold text-[var(--accent-text)]">
+                                  Preencher →
+                                </span>
+                              </div>
+                              <p className="mt-1.5 text-xs font-bold text-[var(--ink-strong)]">
+                                {item.displayName}
+                              </p>
+                            </div>
+                            {tags.length ? (
+                              <div className="flex flex-wrap gap-1">
+                                {tags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10px] text-[var(--ink-soft)]"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {appliedTemplateLabel ? (
+          <div
+            role="status"
+            className="alert-banner alert-success mt-3 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="text-xs">
+              Ficha preenchida com <strong>{appliedTemplateLabel}</strong>. Você pode ajustar o
+              fabricante ou qualquer campo e informar a quantidade/lote abaixo.
+            </span>
+            <button
+              className="text-xs font-bold underline hover:opacity-80"
+              onClick={() => clearFormToCategory(category)}
+              type="button"
+            >
+              Limpar
+            </button>
+          </div>
+        ) : null}
+      </section>
+
       <div className="max-w-md">
         <label className="leaf-label" htmlFor="component-category">
           Categoria
@@ -807,24 +1188,10 @@ export function ComponentForm({ action, socketChoicesByManufacturer = defaultSoc
             name="category"
             onChange={(event) => {
               const nextCategory = event.target.value as ComponentCategory;
-              setCategory(nextCategory);
-              setSpecValues(
-                nextCategory === "CPU"
-                  ? { integratedGraphics: "false" }
-                  : nextCategory === "PSU"
-                    ? { activePfc: "false" }
-                    : {},
-              );
-              setManufacturer("");
-              setSocketPlatform("");
-              setModel("");
-              setQuantity("");
-              setLotCode("");
-              setLotNoInformation(false);
-              setLotNotes("");
-              setShowLotDetails(false);
-              setShowOptionalSpecs(false);
-              setInvalidFields(new Set());
+              clearFormToCategory(nextCategory);
+              if (!searchAllCategories && catalogOpen) {
+                scheduleCatalogSearch(catalogQuery, false, nextCategory, true);
+              }
             }}
             value={category}
           >

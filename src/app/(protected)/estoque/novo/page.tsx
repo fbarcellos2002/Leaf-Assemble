@@ -25,11 +25,14 @@ export default async function NewComponentPage({ searchParams }: Props) {
   await requireAdminProfile();
   const { error, created } = await searchParams;
   const supabase = await createClient();
-  const { data: socketRows } = await supabase
-    .from("socket_catalog")
-    .select("manufacturer, socket")
-    .order("manufacturer")
-    .order("sort_order");
+  const [{ data: socketRows }, { count: catalogCount }] = await Promise.all([
+    supabase
+      .from("socket_catalog")
+      .select("manufacturer, socket")
+      .order("manufacturer")
+      .order("sort_order"),
+    supabase.from("hardware_catalog").select("id", { count: "exact", head: true }),
+  ]);
 
   const socketChoices: { Intel: string[]; AMD: string[] } = { Intel: [], AMD: [] };
   for (const row of (socketRows ?? []) as Array<{ manufacturer: string; socket: string }>) {
@@ -82,7 +85,11 @@ export default async function NewComponentPage({ searchParams }: Props) {
               {errors[error] ?? "Não foi possível cadastrar o componente."}
             </p>
           ) : null}
-          <ComponentForm action={createComponent} socketChoicesByManufacturer={socketChoices} />
+          <ComponentForm
+            action={createComponent}
+            catalogCount={catalogCount ?? 0}
+            socketChoicesByManufacturer={socketChoices}
+          />
         </>
       )}
     </div>
